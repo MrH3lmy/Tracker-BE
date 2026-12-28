@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import type { Favorite } from './hooks/useFavorites';
 import { appTabs, detailRoutes, legacyRedirects, primaryRoutes, sectionRoutes } from './router/routes';
 
 const AUTH_USER = { id: 1, email: 'test@example.com', displayName: 'Test User', tier: 'FREE', role: 'USER' };
@@ -29,12 +30,24 @@ function setViewport(matchesFullSidebar: boolean) {
   );
 }
 
-async function renderAppAt(path: string, { fullSidebar = true } = {}) {
+async function renderAppAt(path: string, { fullSidebar = true, favorites = [] }: {
+  fullSidebar?: boolean;
+  favorites?: Favorite[];
+} = {}) {
   setViewport(fullSidebar);
   vi.stubGlobal(
     'fetch',
     vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.endsWith('/api/v1/favorites')) return Promise.resolve(Response.json(favorites));
+      if (url.endsWith('/api/v1/boards')) {
+        return Promise.resolve(Response.json(favorites.filter((item) => item.kind === 'BOARD')
+          .map((item) => ({ id: item.id, name: item.label, favorite: true, columns: [], projectIds: [] }))));
+      }
+      if (url.endsWith('/api/v1/boards/1/favorite')) {
+        favorites = favorites.filter((item) => item.kind !== 'BOARD' || item.id !== 1);
+        return Promise.resolve(Response.json({ id: 1, name: 'Release board', favorite: false, columns: [], projectIds: [] }));
+      }
       if (url.endsWith('/api/v1/auth/refresh')) {
         return Promise.resolve(
           new Response(JSON.stringify({ accessToken: 'stub-access-token', user: AUTH_USER }), {
@@ -60,7 +73,7 @@ async function renderAppAt(path: string, { fullSidebar = true } = {}) {
 }
 
 /** The shell's primary navigation is split into labelled groups, not one flat list. */
-function navFor(label: 'Workspaces' | 'Manage' | 'Analytics' | 'Agile') {
+function navFor(label: 'Workspaces' | 'Manage' | 'Analytics' | 'Agile' | 'Personal' | 'Planning' | 'Favorites') {
   return screen.getByRole('navigation', { name: label });
 }
 
@@ -90,10 +103,17 @@ describe('shell navigation architecture', () => {
     await renderAppAt('/today');
 
     const workspaces = navFor('Workspaces');
-    for (const label of ['Today', 'Tasks', 'Habits', 'Notes', 'Calendar']) {
+    for (const label of ['Today', 'Dashboard', 'Tasks']) {
       expect(within(workspaces).getByRole('link', { name: label })).toBeInTheDocument();
     }
 
+    for (const label of ['Calendar', 'Auto-plan', 'Matrix']) {
+      expect(within(navFor('Planning')).getByRole('link', { name: label })).toBeVisible();
+    }
+    for (const label of ['Focus', 'Habits', 'Notes']) {
+      expect(within(navFor('Personal')).getByRole('link', { name: label })).toBeVisible();
+    }
+    expect(screen.queryByRole('navigation', { name: 'Favorites' })).toBeNull();
     for (const label of ['Boards', 'Projects', 'Backlog', 'Sprints']) {
       expect(within(navFor('Agile')).getByRole('link', { name: label })).toBeVisible();
     }
@@ -131,28 +151,77 @@ describe('shell navigation architecture', () => {
   });
 });
 
+describe('favorite destinations', () => {
+  const favorites: Favorite[] = [
+    { kind: 'BOARD', id: 1, label: 'Release board' },
+    { kind: 'BOARD', id: 2, label: 'Support board' },
+    { kind: 'PROJECT', id: 1, label: 'Checkout project' },
+    { kind: 'SEARCH', id: 1, label: 'Invoices', query: 'paid & unpaid #1' },
+    { kind: 'SEARCH', id: 2, label: 'Waiting', query: 'status:waiting' },
+  ];
+
+  it('only marks the matching board as current, including on filtered boards', async () => {
+    await renderAppAt('/tasks/board?sprint=5&board=2', { favorites });
+    const group = within(await screen.findByRole('navigation', { name: 'Favorites' }));
+    expect(group.getByRole('link', { name: 'Release board' })).toHaveAttribute('href', '/tasks/board?board=1');
+    expect(group.getByRole('link', { current: 'page' })).toHaveTextContent('Support board');
+    expect(group.getByRole('link', { name: 'Checkout project' })).toHaveAttribute('href', '/tasks/projects/1');
+    expect(within(navFor('Agile')).getByRole('link', { name: 'Boards' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('refreshes the shell after unpinning a board without affecting a project with the same ID', async () => {
+    const user = userEvent.setup();
+    await renderAppAt('/tasks/board?board=1', { favorites });
+    await user.click(await screen.findByRole('button', { name: 'Switch board, Release board' }));
+    await user.click(await screen.findByRole('button', { name: 'Favorite Release board' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(within(navFor('Favorites')).queryByRole('link', { name: 'Release board' })).toBeNull());
+    expect(within(navFor('Favorites')).getByRole('link', { name: 'Checkout project' })).toBeVisible();
+  });
+
+  it('opens saved queries from More and switches searches on the same route', async () => {
+    const user = userEvent.setup();
+    await renderAppAt('/search?q=previous&page=3', { favorites, fullSidebar: false });
+    expect(await screen.findByRole('combobox', { name: 'Search' })).toHaveValue('previous');
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    const sheet = within(await screen.findByRole('dialog'));
+    const link = sheet.getByRole('link', { name: 'Invoices' });
+    expect(link).toHaveAttribute('href', '/search?q=paid+%26+unpaid+%231');
+    await user.click(link);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('combobox', { name: 'Search' })).toHaveValue('paid & unpaid #1');
+    expect(within(navFor('Favorites')).getByRole('link', { current: 'page' })).toHaveTextContent('Invoices');
+    await user.click(within(navFor('Favorites')).getByRole('link', { name: 'Waiting' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Search' })).toHaveValue('status:waiting'));
+    expect(within(navFor('Favorites')).getByRole('link', { current: 'page' })).toHaveTextContent('Waiting');
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('status=waiting&page=0'))).toBe(true);
+  });
+});
+
 describe('active route indication', () => {
   it.each([
     ['/notes', 'Notes', 'Calendar'],
+    ['/dashboard', 'Dashboard', 'Today'],
+    ['/focus', 'Focus', 'Habits'],
     ['/calendar', 'Calendar', 'Notes'],
     ['/insights', 'Insights', 'Today'],
     ['/backlog', 'Backlog', 'Tasks'],
     ['/sprints', 'Sprints', 'Calendar'],
     ['/reports', 'Reports', 'Today'],
+    ['/calendar/auto-plan', 'Auto-plan', 'Calendar'],
+    ['/tasks/matrix', 'Matrix', 'Tasks'],
+    ['/tasks/projects/77', 'Projects', 'Tasks'],
   ])('marks only the active destination on %s', async (path, active, inactive) => {
     await renderAppAt(path);
-    const workspaces = navFor('Workspaces');
-
-    const group = ['Reports', 'Insights'].includes(active) ? navFor('Analytics')
-      : ['Backlog', 'Sprints'].includes(active) ? navFor('Agile') : workspaces;
-    expect(within(group).getByRole('link', { name: active })).toHaveAttribute('aria-current', 'page');
-    expect(within(workspaces).getByRole('link', { name: inactive })).not.toHaveAttribute('aria-current');
+    const sidebar = within(screen.getByRole('complementary'));
+    expect(sidebar.getByRole('link', { name: active })).toHaveAttribute('aria-current', 'page');
+    expect(sidebar.getByRole('link', { name: inactive })).not.toHaveAttribute('aria-current');
   });
 
   it('keeps a section route marked against its parent destination', async () => {
     await renderAppAt('/calendar/week');
 
-    expect(within(navFor('Workspaces')).getByRole('link', { name: 'Calendar' })).toHaveAttribute(
+    expect(within(navFor('Planning')).getByRole('link', { name: 'Calendar' })).toHaveAttribute(
       'aria-current',
       'page',
     );
@@ -194,7 +263,7 @@ describe('routes render inside the shell', () => {
     await renderAppAt(detailPath ?? '/habits/analysis');
 
     expect(screen.getByRole('navigation', { name: 'Workspaces' })).toBeInTheDocument();
-    expect(within(navFor('Workspaces')).getByRole('link', { name: 'Habits' })).toHaveAttribute('aria-current', 'page');
+    expect(within(navFor('Personal')).getByRole('link', { name: 'Habits' })).toHaveAttribute('aria-current', 'page');
   });
 });
 
@@ -202,24 +271,9 @@ describe('legacy redirects still resolve', () => {
   it.each(legacyRedirects.map(({ from, to }) => [from, to]))('%s still lands on %s', async (from, to) => {
     await renderAppAt(from);
 
-    // The redirect target's own primary destination ends up active, which only
-    // happens if the redirect actually resolved. <Navigate> redirects on an
-    // effect, so this settles a tick after the shell first paints.
-    if (to === '/tasks/board' || to === '/tasks/projects') {
-      const name = to === '/tasks/board' ? 'Boards' : 'Projects';
-      const agile = screen.getByRole('navigation', { name: 'Agile' });
-      await waitFor(() => expect(within(agile).getByRole('link', { name })).toHaveAttribute('aria-current', 'page'));
-      expect(within(navFor('Workspaces')).getByRole('link', { name: 'Tasks' })).not.toHaveAttribute('aria-current');
-      return;
-    }
-    const rootLabel = appTabs.find(({ path }) => to === path || to.startsWith(`${path}/`))?.label;
-    expect(rootLabel).toBeDefined();
-    await waitFor(() =>
-      expect(within(navFor('Workspaces')).getByRole('link', { name: rootLabel! })).toHaveAttribute(
-        'aria-current',
-        'page',
-      ),
-    );
+    const target = to === '/calendar/day' ? '/calendar' : to;
+    const sidebar = within(screen.getByRole('complementary'));
+    await waitFor(() => expect(sidebar.getByRole('link', { current: 'page' })).toHaveAttribute('href', target));
   });
 
   it('sends the bare root to Today', async () => {
@@ -255,7 +309,7 @@ describe('keyboard and screen-reader affordances', () => {
     const user = userEvent.setup();
     await renderAppAt('/today');
 
-    await user.click(within(navFor('Workspaces')).getByRole('link', { name: 'Notes' }));
+    await user.click(within(navFor('Personal')).getByRole('link', { name: 'Notes' }));
 
     await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
   });

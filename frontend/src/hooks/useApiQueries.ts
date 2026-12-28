@@ -240,6 +240,7 @@ export const useNotificationsUnreadCountQuery = (enabled = true) => useQuery({
 export const invalidateTaskFamily = (qc: ReturnType<typeof useQueryClient>) => {
   qc.invalidateQueries({ queryKey: ['tasks'] });
   qc.invalidateQueries({ queryKey: queryKeys.homeToday });
+  qc.invalidateQueries({ queryKey: queryKeys.dashboard });
   qc.invalidateQueries({ queryKey: ['sprints'] });
   qc.invalidateQueries({ queryKey: ['planning'] });
   qc.invalidateQueries({ queryKey: ['matrix'] });
@@ -361,7 +362,10 @@ export function useHabitMutations() {
 
 export function useProjectMutations() {
   const qc = useQueryClient();
-  const onSuccess = () => qc.invalidateQueries({ queryKey: queryKeys.projects });
+  const onSuccess = () => {
+    qc.invalidateQueries({ queryKey: queryKeys.projects });
+    qc.invalidateQueries({ queryKey: ['favorites'] });
+  };
   return {
     createProject: useMutation({ mutationFn: (body: CreateProjectPayload) => apiJson<ProjectRecord>('POST', '/api/v1/projects', body), onSuccess }),
     updateProject: useMutation({
@@ -370,7 +374,7 @@ export function useProjectMutations() {
     }),
     deleteProject: useMutation({
       mutationFn: (id: number) => apiJson('DELETE', `/api/v1/projects/${id}`),
-      onSuccess: () => { onSuccess(); qc.invalidateQueries({ queryKey: ['tasks'] }); },
+      onSuccess: () => { onSuccess(); invalidateTaskFamily(qc); },
     }),
   };
 }
@@ -406,7 +410,7 @@ export function useFocusSessionMutations() {
     resumeSession: useMutation({ mutationFn: (id: number) => apiJson<FocusSessionRecord>('PATCH', `/api/v1/focus-sessions/${id}/resume`), onSuccess }),
     stopSession: useMutation({
       mutationFn: ({ id, body }: { id: number; body?: StopFocusSessionPayload }) => apiJson<FocusSessionRecord>('PATCH', `/api/v1/focus-sessions/${id}/stop`, body),
-      onSuccess: () => { onSuccess(); qc.invalidateQueries({ queryKey: ['tasks'] }); },
+      onSuccess: () => { onSuccess(); invalidateTaskFamily(qc); },
     }),
   };
 }

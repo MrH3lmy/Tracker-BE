@@ -63,6 +63,21 @@ Board names are limited to 80 characters and column labels to 40. Each status mu
 
 The web app opens `/tasks/board?board=42`. Optional parameters include `project`, `priority` (important or unflagged), `status`, `tag` (a hashtag without the leading #), `q`, `focus`, `column` and `card`. Filters operate within a board's saved scope. Moves use the canonical column ID and a zero-based index in the full destination column after removing the moving task.
 
+## Workspace navigation and favorites
+
+The web dashboard lives at `/dashboard`. Use `/focus` for task-linked and independent focus sessions. Desktop and mobile navigation share the same account favorites.
+
+| Method | Path | Request and success |
+| --- | --- | --- |
+| GET | `/api/v1/favorites` | 200 with an array of pinned boards, projects and searches for the signed-in user |
+| PUT | `/api/v1/favorites/projects/{id}` | Send `{"favorite":true}` to pin or `{"favorite":false}` to unpin. Returns 204. |
+| POST | `/api/v1/favorites/searches` | Send `{"query":"launch notes"}`. Returns 201 with the saved search. Saving the same trimmed query again returns the same ID. |
+| DELETE | `/api/v1/favorites/searches/{id}` | Remove a saved search. Returns 204. |
+
+Each entry has a `kind` (`BOARD`, `PROJECT` or `SEARCH`), an `id` and a `label`. Use the kind and ID together. Board and project IDs refer to the original resources. Searches also include the `query` to open in `/search?q=...`. Use the board favorite endpoint above to pin or unpin a board.
+
+Queries must contain 1 to 500 characters after trimming. Invalid requests return 400. Missing or inaccessible projects and saved searches return 404.
+
 ## Swimlanes and work limits
 
 The board accepts `group=PROJECT`, `PRIORITY`, `EPIC` or `CATEGORY`, and `sprint=<open sprint ID>`. Omit either parameter for an ungrouped board or continuous Kanban. These choices stay in the URL with the board filters and open card.

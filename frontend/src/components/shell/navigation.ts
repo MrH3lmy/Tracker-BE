@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import type { Favorite } from '../../hooks/useFavorites';
 import {
   AlertTriangle,
   Calendar,
@@ -9,12 +10,15 @@ import {
   Columns3,
   FolderKanban,
   Flame,
+  Grid2x2,
   Import,
   LayoutDashboard,
   ListTodo,
   Search,
   Settings,
   StickyNote,
+  Sparkles,
+  Timer,
   TrendingUp,
   Wrench,
 } from '../ui/icons';
@@ -26,6 +30,7 @@ export interface NavItem {
   label: string;
   path: string;
   icon: NavIcon;
+  key?: string;
 }
 
 export interface NavGroup {
@@ -36,7 +41,7 @@ export interface NavGroup {
 }
 
 const NAV_ICONS: Record<string, NavIcon> = {
-  Today: LayoutDashboard,
+  Today: CalendarDays,
   Tasks: ListTodo,
   Habits: Flame,
   Notes: StickyNote,
@@ -49,40 +54,48 @@ const NAV_ICONS: Record<string, NavIcon> = {
   'Developer Tools': Wrench,
 };
 
-/**
- * `nav-hierarchy`: primary and secondary navigation must be clearly separated.
- * The previous shell listed all nine destinations as one flat run, which mixed
- * the places work *lives* with the tools that configure it. These two groups are
- * the separation; they are labelled, not merely spaced apart.
- */
-const WORKSPACE_LABELS = ['Today', 'Tasks', 'Habits', 'Notes', 'Calendar'];
-
 const toNavItem = ({ label, path }: { label: string; path: string }): NavItem => ({
   label,
   path,
   icon: NAV_ICONS[label] ?? LayoutDashboard,
 });
 
-/** Where work lives. */
-export const workspaceNavItems: NavItem[] = appTabs
-  .filter(({ label }) => WORKSPACE_LABELS.includes(label))
-  .map(toNavItem);
+const primaryItems = appTabs.map(toNavItem);
+const manageNavItems = primaryItems.filter(({ label }) => ['Search', 'Settings', 'Import'].includes(label));
+const developerNavItems = developerTabs.map(toNavItem);
 
-/** Tools that act on the workspaces rather than holding work themselves. */
-export const manageNavItems: NavItem[] = appTabs
-  .filter(({ label }) => ['Search', 'Settings', 'Import'].includes(label))
-  .map(toNavItem);
+function favoriteItem({ kind, id, label, query }: Favorite): NavItem {
+  const key = kind + id;
+  switch (kind) {
+    case 'BOARD': return { key, label, path: '/tasks/board?board=' + id, icon: Columns3 };
+    case 'PROJECT': return { key, label, path: '/tasks/projects/' + id, icon: FolderKanban };
+    case 'SEARCH': return { key, label, path: '/search?' + new URLSearchParams({ q: query ?? label }), icon: Search };
+  }
+}
 
-export const developerNavItems: NavItem[] = developerTabs.map(toNavItem);
-
-export function buildNavGroups(includeDeveloper: boolean): NavGroup[] {
+export function buildNavGroups(includeDeveloper: boolean, favorites: Favorite[] = []): NavGroup[] {
   const groups: NavGroup[] = [
-    { id: 'workspaces', label: 'Workspaces', items: workspaceNavItems },
+    { id: 'workspaces', label: 'Workspaces', items: [
+      { label: 'Today', path: '/today', icon: CalendarDays },
+      { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
+      { label: 'Tasks', path: '/tasks', icon: ListTodo },
+    ] },
+    { id: 'favorites', label: 'Favorites', items: favorites.map(favoriteItem) },
     { id: 'agile', label: 'Agile', items: [
       { label: 'Boards', path: '/tasks/board', icon: Columns3 },
       { label: 'Projects', path: '/tasks/projects', icon: FolderKanban },
       { label: 'Backlog', path: '/backlog', icon: List },
       { label: 'Sprints', path: '/sprints', icon: CalendarDays },
+    ] },
+    { id: 'planning', label: 'Planning', items: [
+      { label: 'Calendar', path: '/calendar', icon: Calendar },
+      { label: 'Auto-plan', path: '/calendar/auto-plan', icon: Sparkles },
+      { label: 'Matrix', path: '/tasks/matrix', icon: Grid2x2 },
+    ] },
+    { id: 'personal', label: 'Personal', items: [
+      { label: 'Focus', path: '/focus', icon: Timer },
+      { label: 'Habits', path: '/habits', icon: Flame },
+      { label: 'Notes', path: '/notes', icon: StickyNote },
     ] },
     { id: 'analytics', label: 'Analytics', items: [
       { label: 'Reports', path: '/reports', icon: Target },
@@ -94,7 +107,7 @@ export function buildNavGroups(includeDeveloper: boolean): NavGroup[] {
   if (includeDeveloper && developerNavItems.length > 0) {
     groups.push({ id: 'developer', label: 'Developer', items: developerNavItems });
   }
-  return groups;
+  return groups.filter((group) => group.items.length > 0);
 }
 
 /**
@@ -111,7 +124,7 @@ export function buildNavGroups(includeDeveloper: boolean): NavGroup[] {
 const MOBILE_TAB_LABELS = ['Today', 'Tasks', 'Habits', 'Notes'];
 
 export const mobileTabItems: NavItem[] = MOBILE_TAB_LABELS.map(
-  (label) => workspaceNavItems.find((item) => item.label === label),
+  (label) => primaryItems.find((item) => item.label === label),
 ).filter((item): item is NavItem => Boolean(item));
 
 /** True when `pathname` is `routePath` or a descendant of it. */

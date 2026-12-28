@@ -1,7 +1,10 @@
+import { useAuth } from '../authContext';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isQueryError } from '../apiClient';
 import { QueryState } from '../components/QueryState';
+import { FavoriteButton, FavoriteFeedback } from '../components/shell/FavoriteButton';
+import { useFavoriteControls } from '../hooks/useFavorites';
 import { useSearchQuery, type SearchFilters, type SearchResultRecord } from '../hooks/useApiQueries';
 import { useRovingSelection } from '../hooks/useRovingSelection';
 import { parseSearchQuery } from '../lib/searchQueryParser';
@@ -67,10 +70,15 @@ function RecentItemRow({ item, onSelect }: { item: RecentItem; onSelect: () => v
 
 export function SearchPage() {
   const navigate = useNavigate();
+  const ownerId = useAuth().user?.id;
   const [searchParams, setSearchParams] = useSearchParams();
-  const [rawQuery, setRawQuery] = useState(() => searchParams.get('q') ?? '');
-  const [page, setPage] = useState(0);
-  const [recentItems, setRecentItems] = useState<RecentItem[]>(() => readRecentItems());
+  const rawQuery = searchParams.get('q') ?? '';
+  const requestedPage = Number(searchParams.get('page'));
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 0;
+  const favorites = useFavoriteControls();
+  const searchText = rawQuery.trim();
+  const pinned = favorites.items.find((item) => item.kind === 'SEARCH' && (item.query ?? item.label) === searchText);
+  const [recentItems, setRecentItems] = useState<RecentItem[]>(() => readRecentItems(ownerId));
 
   const parsed = useMemo(() => parseSearchQuery(rawQuery), [rawQuery]);
   const filters = useMemo<SearchFilters>(() => ({
@@ -91,7 +99,7 @@ export function SearchPage() {
   const hasNextPage = (page + 1) * PAGE_SIZE < totalElements;
 
   const goToResult = (result: SearchResultRecord) => {
-    recordRecentItem({ type: result.type, id: result.id, title: result.title, url: result.url });
+    recordRecentItem({ type: result.type, id: result.id, title: result.title, url: result.url }, ownerId);
     navigate(result.url);
   };
 
@@ -100,18 +108,27 @@ export function SearchPage() {
   useEffect(() => {
     // Refresh from localStorage whenever the query is cleared back to the empty state, so an item just visited elsewhere shows up.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reads an external store (localStorage) on entering the empty state, not deriving render state.
-    if (!hasAnyCriteria) setRecentItems(readRecentItems());
-  }, [hasAnyCriteria]);
+    if (!hasAnyCriteria) setRecentItems(readRecentItems(ownerId));
+  }, [hasAnyCriteria, ownerId]);
 
-  const submitQuery = (value: string) => {
-    setRawQuery(value);
-    setPage(0);
-    setSearchParams(value ? { q: value } : {}, { replace: true });
+  const submitQuery = (value: string, nextPage = 0) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set('q', value);
+    else next.delete('q');
+    if (nextPage) next.set('page', String(nextPage));
+    else next.delete('page');
+    setSearchParams(next, { replace: true });
   };
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Search" description="Find tasks, notes, habits, and tags across your workspace." className="mb-0" />
+      <PageHeader title="Search" description="Find tasks, notes, habits, and tags across your workspace." className="mb-0"
+        actions={hasAnyCriteria && (
+          <FavoriteButton label="search" pinned={Boolean(pinned)} disabled={favorites.disabled || searchText.length > 500}
+            onClick={() => favorites.save(pinned
+              ? { action: 'removeSearch', id: pinned.id }
+              : { action: 'saveSearch', query: searchText })} />
+        )} />
 
       <Card>
         <label className="sr-only" htmlFor="global-search-input">Search</label>
@@ -127,6 +144,8 @@ export function SearchPage() {
           aria-controls="search-results-listbox"
         />
         <p className="mt-2 text-xs text-fg-subtle">{FILTER_HELP}</p>
+        {searchText.length > 500 && <p className="mt-2 text-xs text-fg-muted">Use 500 characters or fewer to pin this search.</p>}
+        {hasAnyCriteria && <FavoriteFeedback controls={favorites} />}
       </Card>
 
       {!hasAnyCriteria ? (
@@ -163,9 +182,9 @@ export function SearchPage() {
                 ))}
               </div>
               <div className="flex items-center justify-between gap-2">
-                <Button size="sm" onClick={() => setPage((current) => Math.max(0, current - 1))} disabled={page === 0}>Previous</Button>
+                <Button size="sm" onClick={() => submitQuery(rawQuery, page - 1)} disabled={page === 0}>Previous</Button>
                 <span className="text-xs text-fg-subtle">Page {page + 1}</span>
-                <Button size="sm" onClick={() => setPage((current) => current + 1)} disabled={!hasNextPage}>Next</Button>
+                <Button size="sm" onClick={() => submitQuery(rawQuery, page + 1)} disabled={!hasNextPage}>Next</Button>
               </div>
             </>
           )}
