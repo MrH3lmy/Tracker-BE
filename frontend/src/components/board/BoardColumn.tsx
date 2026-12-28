@@ -13,6 +13,8 @@ export interface BoardColumnProps {
   model: BoardColumnModel;
   columns: BoardColumnRecord[];
   onMove: (taskId: number, columnId: number) => void;
+  onPreview?: (id: number) => void;
+  projectNames?: Map<number, string>;
   busy?: boolean;
   /** True while any card is being dragged, so drop affordances only exist during a drag. */
   dragActive?: boolean;
@@ -43,6 +45,8 @@ export function BoardColumn({
   model,
   columns,
   onMove,
+  onPreview,
+  projectNames,
   busy = false,
   dragActive = false,
   fullWidth = false,
@@ -70,7 +74,7 @@ export function BoardColumn({
       className={cn(
         // A grid track, not a fixed-width rail item: `min-w-0` lets the track
         // shrink to its share of the board instead of forcing the page wider.
-        'flex min-h-0 min-w-0 flex-col',
+        'flex min-h-0 min-w-0 snap-start flex-col',
         // The hairline that separates one column from the next. Decorative, so
         // it uses `line`, not `line-control`. In single-column mode this column
         // is the first child, so it draws no rule.
@@ -143,6 +147,8 @@ export function BoardColumn({
                 task={task}
                 columns={columns}
                 busy={busy}
+                onPreview={onPreview}
+                projectName={task.projectId != null ? projectNames?.get(task.projectId) : undefined}
                 onMove={(columnId) => onMove(task.id, columnId)}
               />
             ))

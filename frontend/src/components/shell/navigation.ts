@@ -2,6 +2,8 @@ import type { ComponentType } from 'react';
 import {
   AlertTriangle,
   Calendar,
+  Columns3,
+  FolderKanban,
   Flame,
   Import,
   LayoutDashboard,
@@ -72,6 +74,10 @@ export const developerNavItems: NavItem[] = developerTabs.map(toNavItem);
 export function buildNavGroups(includeDeveloper: boolean): NavGroup[] {
   const groups: NavGroup[] = [
     { id: 'workspaces', label: 'Workspaces', items: workspaceNavItems },
+    { id: 'agile', label: 'Agile', items: [
+      { label: 'Boards', path: '/tasks/board', icon: Columns3 },
+      { label: 'Projects', path: '/tasks/projects', icon: FolderKanban },
+    ] },
     { id: 'manage', label: 'Manage', items: manageNavItems },
   ];
   if (includeDeveloper && developerNavItems.length > 0) {

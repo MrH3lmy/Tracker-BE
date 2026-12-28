@@ -12,6 +12,7 @@ import java.util.Optional;
 
 public interface ProjectRepository extends JpaRepository<Project, Long> {
     List<Project> findByUserId(Long userId);
+    long countByUserIdAndIdIn(Long userId, List<Long> ids);
     Optional<Project> findByUserIdAndId(Long userId, Long id);
     boolean existsByUserIdAndId(Long userId, Long id);
 

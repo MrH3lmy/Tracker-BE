@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { cn } from '../ui';
 import type { NavGroup, NavItem } from './navigation';
 
@@ -22,11 +22,14 @@ interface NavItemLinkProps {
  */
 function NavItemLink({ item, density, onNavigate }: NavItemLinkProps) {
   const { icon: Icon, label, path } = item;
+  const { pathname } = useLocation();
+  const inAgile = /^\/tasks\/(board|projects)(\/|$)/.test(pathname);
   const isRail = density === 'rail';
 
   return (
     <NavLink
       to={path}
+      end={path === '/tasks' && inAgile}
       onClick={onNavigate}
       className={({ isActive }) =>
         cn(

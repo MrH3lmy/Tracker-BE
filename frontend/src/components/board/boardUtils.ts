@@ -123,23 +123,12 @@ export function resolveDrop(
 
   // A drop that changes nothing is not a move: it must not spend a request, an
   // announcement or an undo.
-  if (isSameColumn && task.position === targetIndex) return null;
+  if (isSameColumn && destination.findIndex((item) => item.id === task.id) === targetIndex) return null;
 
   return { task, targetColumnId, targetIndex };
 }
 
-/**
- * Narrowest a column may become before the multi-column board stops being
- * useful. Below this the card's title area is squeezed past readability by the
- * 44x44 action gutter, so the board switches to the single-column model rather
- * than shrinking further or scrolling sideways.
- *
- * Calibrated against the real content area rather than picked round: a 1440
- * viewport leaves 1176px beside the sidebar, which is 235px across five
- * columns -- the tightest arrangement that still reads. The same rule sends
- * five columns at 1024 (152px each) and at 768 (134px each) to the
- * single-column board instead of shrinking them into unreadability.
- */
+/** Minimum before desktop switches to a horizontally scrollable set of columns. */
 export const MIN_COLUMN_WIDTH_PX = 224;
 
 /**
@@ -148,17 +137,7 @@ export const MIN_COLUMN_WIDTH_PX = 224;
  */
 export const MAX_COLUMN_WIDTH_PX = 416;
 
-/**
- * Can every configured column be shown at once, inside the width available?
- *
- * The board never scrolls horizontally and never shows a partial "peek" column:
- * either all columns fit, or the board switches to the single-column model with
- * its switcher. That makes the answer depend on the *number of configured
- * columns*, which is backend data, so it cannot be a fixed CSS breakpoint.
- *
- * `availableWidth` of 0 or less means "not measured yet" to the caller, which
- * decides its own fallback; this function reports it as not fitting.
- */
+/** Fit the complete workflow when every column has enough room. */
 export function fitsAllColumns(availableWidth: number, columnCount: number): boolean {
   if (columnCount <= 0) return true;
   if (!Number.isFinite(availableWidth) || availableWidth <= 0) return false;

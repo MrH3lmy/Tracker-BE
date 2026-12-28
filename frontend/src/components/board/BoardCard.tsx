@@ -71,6 +71,8 @@ export interface BoardCardShellProps {
   task: TaskRecord;
   columns: BoardColumnRecord[];
   onMove: (columnId: number) => void;
+  onPreview?: (id: number) => void;
+  projectName?: string;
   busy?: boolean;
   /** Drag activator, supplied by the sortable wrapper. Omitted in the drag overlay. */
   dragHandle?: ReactNode;
@@ -88,6 +90,8 @@ export const BoardCardShell = memo(function BoardCardShell({
   task,
   columns,
   onMove,
+  onPreview,
+  projectName,
   busy = false,
   dragHandle,
   elevated = false,
@@ -125,6 +129,7 @@ export const BoardCardShell = memo(function BoardCardShell({
       <span aria-hidden className={cn('absolute inset-y-0 left-0 w-[3px]', spineClass(task, overdue))} />
 
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        {projectName && <span className="truncate text-xs font-medium text-fg-muted" title={projectName}>{projectName}</span>}
         <div className="flex min-w-0 items-start gap-1">
           {/*
             Rank 2 -- identity. Titles wrap rather than single-line truncate: a
@@ -134,6 +139,13 @@ export const BoardCardShell = memo(function BoardCardShell({
           */}
           <Link
             to={`/tasks/${task.id}`}
+            aria-haspopup={onPreview ? 'dialog' : undefined}
+            onClick={(event) => {
+              // Keep the full task link available for open-in-new-tab and copy link.
+              if (!onPreview || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+              event.preventDefault();
+              onPreview(task.id);
+            }}
             className="min-w-0 flex-1 rounded-xs text-sm leading-snug font-medium text-fg transition-colors duration-(--duration-fast) hover:text-brand"
           >
             <span className="line-clamp-2 break-words" title={task.title}>
@@ -253,10 +265,12 @@ export interface BoardCardProps {
   task: TaskRecord;
   columns: BoardColumnRecord[];
   onMove: (columnId: number) => void;
+  onPreview?: (id: number) => void;
+  projectName?: string;
   busy?: boolean;
 }
 
-export function BoardCard({ task, columns, onMove, busy = false }: BoardCardProps) {
+export function BoardCard({ task, columns, onMove, onPreview, projectName, busy = false }: BoardCardProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
   });
@@ -274,6 +288,8 @@ export function BoardCard({ task, columns, onMove, busy = false }: BoardCardProp
         task={task}
         columns={columns}
         onMove={onMove}
+        onPreview={onPreview}
+        projectName={projectName}
         busy={busy}
         placeholder={isDragging}
         dragHandle={

@@ -239,6 +239,7 @@ export const useNotificationsUnreadCountQuery = (enabled = true) => useQuery({
 
 const invalidateTaskFamily = (qc: ReturnType<typeof useQueryClient>) => {
   qc.invalidateQueries({ queryKey: ['tasks'] });
+  qc.invalidateQueries({ queryKey: queryKeys.homeToday });
   qc.invalidateQueries({ queryKey: ['planning'] });
   qc.invalidateQueries({ queryKey: ['matrix'] });
   qc.invalidateQueries({ queryKey: ['scheduler'] });
@@ -302,6 +303,10 @@ export function useTaskMutations() {
         const previousActive = qc.getQueryData<ApiCallResult<unknown>>(queryKeys.tasks('active'));
         qc.setQueryData<ApiCallResult<unknown> | undefined>(queryKeys.tasks('active'), (cached) => applyOptimisticTaskMove(cached, variables));
         return { previousActive };
+      },
+      // apiJson represents HTTP rejection as a resolved result, including blocked completions.
+      onSuccess: (result, _variables, context) => {
+        if (!result.ok && context?.previousActive) qc.setQueryData(queryKeys.tasks('active'), context.previousActive);
       },
       onError: (_error, _variables, context) => {
         if (context?.previousActive) qc.setQueryData(queryKeys.tasks('active'), context.previousActive);
