@@ -1,3 +1,4 @@
+import { useAuth } from '../../authContext';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAnnouncement } from '../../announcementContext';
@@ -81,6 +82,7 @@ function ParentTaskPicker({ value, disabled, onChange }: { value: string; disabl
 
 export function QuickCaptureModal({ open, onOpenChange, initialDate }: { open: boolean; onOpenChange: (open: boolean) => void; initialDate?: string }) {
   const navigate = useNavigate();
+  const ownerId = useAuth().user?.id;
   const { announce } = useAnnouncement();
   const [type, setType] = useState<CaptureType>('task');
   const [rawInput, setRawInput] = useState('');
@@ -225,7 +227,7 @@ export function QuickCaptureModal({ open, onOpenChange, initialDate }: { open: b
   };
 
   const goToResult = (result: SearchResultRecord) => {
-    recordRecentItem({ type: result.type, id: result.id, title: result.title, url: result.url });
+    recordRecentItem({ type: result.type, id: result.id, title: result.title, url: result.url }, ownerId);
     navigate(result.url);
     close();
   };

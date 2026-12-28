@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiJson } from '../apiClient';
+import { favoritesKey } from './useFavorites';
 import type { BoardInput, BoardView } from '../components/board/boardViews';
 
 const key = ['boards'] as const;
@@ -48,6 +49,7 @@ export function useBoards() {
         if (!saved) return current;
         return [...current.filter((board) => board.id !== saved.id), saved];
       });
+      void client.invalidateQueries({ queryKey: favoritesKey });
     },
   });
   return { list, change };

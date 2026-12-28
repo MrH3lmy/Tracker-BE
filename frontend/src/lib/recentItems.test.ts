@@ -52,3 +52,10 @@ describe('recentItems', () => {
     expect(readRecentItems()).toEqual([]);
   });
 });
+
+it('keeps recent titles separate between accounts and ignores pre-login history', () => {
+  recordRecentItem({ type: 'NOTE', id: 2, title: 'Legacy history', url: '/notes/2' });
+  recordRecentItem({ type: 'TASK', id: 3, title: 'My pinned result', url: '/tasks/3' }, 12);
+  expect(readRecentItems(12).map((item) => item.title)).toEqual(['My pinned result']);
+  expect(readRecentItems(13)).toEqual([]);
+});

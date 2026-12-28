@@ -63,6 +63,21 @@ Board names are limited to 80 characters and column labels to 40. Each status mu
 
 The web app opens `/tasks/board?board=42`. Optional parameters include `project`, `priority` (important or unflagged), `status`, `tag` (a hashtag without the leading #), `q`, `focus`, `column` and `card`. Filters operate within a board's saved scope. Moves use the canonical column ID and a zero-based index in the full destination column after removing the moving task.
 
+## Workspace navigation and favorites
+
+The web dashboard lives at `/dashboard`. Use `/focus` for task-linked and independent focus sessions. Desktop and mobile navigation share the same account favorites.
+
+| Method | Path | Request and success |
+| --- | --- | --- |
+| GET | `/api/v1/favorites` | 200 with an array of pinned boards, projects and searches for the signed-in user |
+| PUT | `/api/v1/favorites/projects/{id}` | Send `{"favorite":true}` to pin or `{"favorite":false}` to unpin. Returns 204. |
+| POST | `/api/v1/favorites/searches` | Send `{"query":"launch notes"}`. Returns 201 with the saved search. Saving the same trimmed query again returns the same ID. |
+| DELETE | `/api/v1/favorites/searches/{id}` | Remove a saved search. Returns 204. |
+
+Each entry has a `kind` (`BOARD`, `PROJECT` or `SEARCH`), an `id` and a `label`. Use the kind and ID together. Board and project IDs refer to the original resources. Searches also include the `query` to open in `/search?q=...`. Use the board favorite endpoint above to pin or unpin a board.
+
+Queries must contain 1 to 500 characters after trimming. Invalid requests return 400. Missing or inaccessible projects and saved searches return 404.
+
 ## Swimlanes and work limits
 
 The board accepts `group=PROJECT`, `PRIORITY`, `EPIC` or `CATEGORY`, and `sprint=<open sprint ID>`. Omit either parameter for an ungrouped board or continuous Kanban. These choices stay in the URL with the board filters and open card.
@@ -106,6 +121,8 @@ Names are at most 80 characters. Dates use YYYY-MM-DD, with the end on or after 
 Each sprint includes `id`, name, dates, `state` (PLANNED, ACTIVE or CLOSED), `taskIds`, `completedTaskIds`, `cancelledTaskIds`, `carriedTaskIds` and `focusMinutes`. The planned count reflects current membership until close. Closing freezes that membership and its outcomes. Only unfinished tasks carry forward. Carried work includes tasks returned to backlog. Focus sums actual minutes from completed or abandoned sessions ending while the task belonged to the active sprint. Moving a task later leaves those minutes in their original sprint.
 
 ## Importing tasks
+
+Imports append tasks to each matching workflow column in file order. Editing older imported cards preserves their original order. An explicit move sets their position.
 
 - Send simple CSV with a title and optional description as `text/plain` to `POST /api/v1/import/csv`. The response is the number of imported tasks.
 - For detailed CSV, send `text/plain` or `text/csv` to `POST /api/v1/import/tasks`. The header is `title,description,dueDate,status,important,area,effort`. Invalid rows are reported separately. All valid rows must fit before any of them are saved.

@@ -4,7 +4,9 @@ import {
   BoardPage,
   CalendarPage,
   CalendarWeekPage,
+  DashboardPage,
   DeveloperToolsPage,
+  FocusPage,
   HabitAnalysisPage,
   HabitsPage,
   ImportPage,
@@ -79,6 +81,8 @@ export const developerRoutes: AppRoute[] = [
 
 // Routes that render via the router but do not appear as sidebar tabs.
 export const detailRoutes: AppRoute[] = [
+  { label: 'Dashboard', path: '/dashboard', element: <DashboardPage /> },
+  { label: 'Focus', path: '/focus', element: <FocusPage /> },
   { label: 'Backlog', path: '/backlog', element: <SprintPage view="backlog" /> },
   { label: 'Sprints', path: '/sprints', element: <SprintPage view="sprints" /> },
   { label: 'Reports', path: '/reports', element: <SprintPage view="reports" /> },
@@ -92,7 +96,6 @@ export const detailRoutes: AppRoute[] = [
 // Old top-level routes that moved under a section. Kept working via redirect
 // so bookmarks and saved links don't break.
 export const legacyRedirects: { from: string; to: string }[] = [
-  { from: '/dashboard', to: '/today' },
   { from: '/board', to: '/tasks/board' },
   { from: '/matrix', to: '/tasks/matrix' },
   { from: '/planning', to: '/calendar/auto-plan' },

@@ -566,7 +566,7 @@ export function BoardPage() {
             */}
             <DragOverlay dropAnimation={prefersReducedMotion ? null : undefined}>
               {activeTask ? (
-                <div className="cursor-grabbing" style={{ width: columnWidth }}>
+                <div aria-hidden="true" inert className="cursor-grabbing" style={{ width: columnWidth }}>
                   <BoardCardShell task={activeTask} columns={columns} onMove={() => {}} elevated />
                 </div>
               ) : null}

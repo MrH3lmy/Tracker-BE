@@ -1,11 +1,12 @@
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { cn } from '../ui';
-import type { NavGroup, NavItem } from './navigation';
+import { pathMatchesRoute, type NavGroup, type NavItem } from './navigation';
 
 export type NavDensity = 'full' | 'rail';
 
 interface NavItemLinkProps {
   item: NavItem;
+  isActive: boolean;
   density: NavDensity;
   onNavigate?: () => void;
 }
@@ -18,54 +19,46 @@ interface NavItemLinkProps {
  *
  * `nav-state-active`: the active item is marked by an accent rail, a background
  * change *and* a weight change, so the current location is never signalled by
- * colour alone (`color-not-only`). `aria-current="page"` comes from NavLink.
+ * colour alone (`color-not-only`).
  */
-function NavItemLink({ item, density, onNavigate }: NavItemLinkProps) {
+function NavItemLink({ item, isActive, density, onNavigate }: NavItemLinkProps) {
   const { icon: Icon, label, path } = item;
-  const { pathname } = useLocation();
-  const inAgile = /^\/tasks\/(board|projects)(\/|$)/.test(pathname);
   const isRail = density === 'rail';
 
   return (
-    <NavLink
+    <Link
       to={path}
-      end={path === '/tasks' && inAgile}
+      aria-current={isActive ? 'page' : undefined}
       onClick={onNavigate}
-      className={({ isActive }) =>
-        cn(
-          'group relative flex items-center rounded-md text-sm transition-colors duration-(--duration-fast)',
-          // web-target-size / touch-target-size: every nav row clears 44px tall.
-          isRail ? 'min-h-11 flex-col justify-center gap-1 px-1 py-1.5' : 'min-h-11 gap-2.5 px-2.5 py-2',
-          isActive
-            ? 'bg-brand-soft font-semibold text-brand'
-            : 'font-medium text-fg-muted hover:bg-inset hover:text-fg',
-        )
-      }
-    >
-      {({ isActive }) => (
-        <>
-          {/* Non-colour redundancy for the active state. */}
-          <span
-            aria-hidden
-            className={cn(
-              'absolute rounded-full bg-brand transition-opacity duration-(--duration-fast)',
-              isRail ? 'inset-x-3 top-0 h-0.5' : 'inset-y-1.5 left-0 w-0.5',
-              isActive ? 'opacity-100' : 'opacity-0',
-            )}
-          />
-          <Icon className={cn('shrink-0', isRail ? 'h-5 w-5' : 'h-4 w-4')} aria-hidden />
-          <span
-            className={cn(
-              'w-full min-w-0 truncate',
-              isRail && 'text-center text-[10px] leading-tight font-medium',
-            )}
-            title={label}
-          >
-            {label}
-          </span>
-        </>
+      className={cn(
+        'group relative flex items-center rounded-md text-sm transition-colors duration-(--duration-fast)',
+        // web-target-size / touch-target-size: every nav row clears 44px tall.
+        isRail ? 'min-h-11 flex-col justify-center gap-1 px-1 py-1.5' : 'min-h-11 gap-2.5 px-2.5 py-2',
+        isActive
+          ? 'bg-brand-soft font-semibold text-brand'
+          : 'font-medium text-fg-muted hover:bg-inset hover:text-fg',
       )}
-    </NavLink>
+    >
+      {/* Non-colour redundancy for the active state. */}
+      <span
+        aria-hidden
+        className={cn(
+          'absolute rounded-full bg-brand transition-opacity duration-(--duration-fast)',
+          isRail ? 'inset-x-3 top-0 h-0.5' : 'inset-y-1.5 left-0 w-0.5',
+          isActive ? 'opacity-100' : 'opacity-0',
+        )}
+      />
+      <Icon className={cn('shrink-0', isRail ? 'h-5 w-5' : 'h-4 w-4')} aria-hidden />
+      <span
+        className={cn(
+          'w-full min-w-0 truncate',
+          isRail && 'text-center text-[10px] leading-tight font-medium',
+        )}
+        title={label}
+      >
+        {label}
+      </span>
+    </Link>
   );
 }
 
@@ -75,7 +68,25 @@ export interface NavGroupsProps {
   onNavigate?: () => void;
 }
 
+// NavLink only compares pathnames. Choose the most specific destination,
+// including the query on a pinned board or search, while allowing extra filters.
+function activePath(groups: NavGroup[], pathname: string, search: string) {
+  const params = new URLSearchParams(search);
+  let current = '';
+  for (const group of groups) {
+    for (const item of group.items) {
+      const [path, query] = item.path.split('?');
+      if (!pathMatchesRoute(pathname, path)) continue;
+      if (query && ![...new URLSearchParams(query)].every(([key, value]) => params.get(key)?.trim() === value)) continue;
+      if (item.path.length > current.length) current = item.path;
+    }
+  }
+  return current;
+}
+
 export function NavGroups({ groups, density, onNavigate }: NavGroupsProps) {
+  const { pathname, search } = useLocation();
+  const active = activePath(groups, pathname, search);
   const isRail = density === 'rail';
 
   return (
@@ -93,7 +104,7 @@ export function NavGroups({ groups, density, onNavigate }: NavGroupsProps) {
             </h2>
           )}
           {group.items.map((item) => (
-            <NavItemLink key={item.path} item={item} density={density} onNavigate={onNavigate} />
+            <NavItemLink key={item.key ?? item.path} item={item} isActive={item.path === active} density={density} onNavigate={onNavigate} />
           ))}
         </nav>
       ))}

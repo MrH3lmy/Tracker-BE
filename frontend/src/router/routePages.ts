@@ -25,3 +25,5 @@ export const SettingsPage = lazy(() => import('../pages/SettingsPage').then((mod
 export const TaskDetailPage = lazy(() => import('../pages/TaskDetailPage').then((module) => ({ default: module.TaskDetailPage })));
 export const TasksPage = lazy(() => import('../pages/TasksPage').then((module) => ({ default: module.TasksPage })));
 export const WeeklyReviewPage = lazy(() => import('../pages/WeeklyReviewPage').then((module) => ({ default: module.WeeklyReviewPage })));
+export const DashboardPage = lazy(() => import('../pages/DashboardPage').then((module) => ({ default: module.DashboardPage })));
+export const FocusPage = lazy(() => import('../pages/FocusPage').then((module) => ({ default: module.FocusPage })));

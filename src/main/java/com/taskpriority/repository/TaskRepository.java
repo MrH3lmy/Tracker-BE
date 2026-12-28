@@ -61,7 +61,20 @@ public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificat
 
     List<Task> findByUserIdAndDueDateBetween(Long userId, LocalDate start, LocalDate end);
 
-    List<Task> findByUserIdAndBoardColumnIdOrderByPositionAscIdAsc(Long userId, Long boardColumnId);
+    // The board also displays older imports with no column link under their matching status.
+    @Query("select t from Task t where t.userId = :userId and (t.boardColumnId = :columnId or " +
+            "(t.boardColumnId is null and t.status = :status)) order by t.position, t.id")
+    List<Task> findTasksForBoardColumn(@Param("userId") Long userId, @Param("columnId") Long columnId,
+                                       @Param("status") Status status);
+
+    interface LastPosition {
+        Status getTaskStatus();
+        int getLastPosition();
+    }
+
+    @Query("select t.status as taskStatus, max(t.position) as lastPosition from Task t " +
+            "where t.userId = :userId group by t.status")
+    List<LastPosition> lastPositions(@Param("userId") Long userId);
 
     List<Task> findByUserIdAndStatusOrderByPositionAscIdAsc(Long userId, Status status);
 

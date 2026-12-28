@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { isQueryError } from '../apiClient';
 import { useAnnouncement } from '../announcementContext';
 import { QueryState } from '../components/QueryState';
+import { FavoriteButton, FavoriteFeedback } from '../components/shell/FavoriteButton';
+import { useFavoriteControls } from '../hooks/useFavorites';
 import { SectionTabs } from '../components/SectionTabs';
 import { TASK_VIEW_TABS } from '../router/routes';
 import { ProjectCreateForm, type ProjectCreateFormHandle } from '../components/projects/ProjectCreateForm';
@@ -21,6 +23,8 @@ export function ProjectsPage() {
   const createFormRef = useRef<ProjectCreateFormHandle>(null);
 
   const projectsQuery = useProjectsQuery();
+  const favorites = useFavoriteControls();
+  const pinned = new Set(favorites.items.filter((item) => item.kind === 'PROJECT').map((item) => item.id));
   const { createProject } = useProjectMutations();
 
   const projects = useMemo<ProjectRecord[]>(() => (Array.isArray(projectsQuery.data?.data) ? (projectsQuery.data.data as ProjectRecord[]) : []), [projectsQuery.data]);
@@ -61,6 +65,7 @@ export function ProjectsPage() {
         </div>
       </header>
 
+      <FavoriteFeedback controls={favorites} />
       <QueryState isLoading={isLoading} isError={hasError} isEmpty={false} />
 
       {!isLoading && !hasError && sortedProjects.length === 0 && (
@@ -75,19 +80,25 @@ export function ProjectsPage() {
       {sortedProjects.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {sortedProjects.map((project) => (
-            <Link key={project.id} to={`/tasks/projects/${project.id}`} className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-brand/50">
-              <Card className="flex h-full flex-col gap-2 transition-shadow duration-(--duration-fast) hover:shadow-md">
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="min-w-0 truncate text-sm font-semibold text-fg">{project.name}</h3>
-                  <Badge variant={projectStatusVariant(project.status)}>{formatEnumLabel(project.status)}</Badge>
-                </div>
-                {project.description && <p className="line-clamp-2 text-sm text-fg-muted">{project.description}</p>}
-                <div className="mt-auto flex flex-wrap items-center gap-2 pt-2 text-xs text-fg-subtle">
-                  {project.area && <Badge variant="outline">{formatEnumLabel(project.area)}</Badge>}
-                  {project.targetDate && <span>Target: {formatDate(project.targetDate)}</span>}
-                </div>
-              </Card>
-            </Link>
+            <div key={project.id} className="relative min-w-0">
+              <Link to={`/tasks/projects/${project.id}`} className="block h-full rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-brand/50">
+                <Card className="flex h-full flex-col gap-2 transition-shadow duration-(--duration-fast) hover:shadow-md">
+                  <div className="flex items-start justify-between gap-2 pr-8">
+                    <h3 className="min-w-0 truncate text-sm font-semibold text-fg">{project.name}</h3>
+                    <Badge variant={projectStatusVariant(project.status)}>{formatEnumLabel(project.status)}</Badge>
+                  </div>
+                  {project.description && <p className="line-clamp-2 text-sm text-fg-muted">{project.description}</p>}
+                  <div className="mt-auto flex flex-wrap items-center gap-2 pt-2 text-xs text-fg-subtle">
+                    {project.area && <Badge variant="outline">{formatEnumLabel(project.area)}</Badge>}
+                    {project.targetDate && <span>Target: {formatDate(project.targetDate)}</span>}
+                  </div>
+                </Card>
+              </Link>
+              <div className="absolute top-2 right-2">
+                <FavoriteButton label={project.name} iconOnly pinned={pinned.has(project.id)} disabled={favorites.disabled}
+                  onClick={() => favorites.save({ action: 'project', id: project.id, favorite: !pinned.has(project.id) })} />
+              </div>
+            </div>
           ))}
         </div>
       )}

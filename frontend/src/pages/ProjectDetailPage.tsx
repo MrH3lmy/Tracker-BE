@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { isQueryError } from '../apiClient';
 import { useAnnouncement } from '../announcementContext';
 import { QueryState } from '../components/QueryState';
+import { FavoriteButton, FavoriteFeedback } from '../components/shell/FavoriteButton';
+import { useFavoriteControls } from '../hooks/useFavorites';
 import { ProjectCreateForm, type ProjectCreateFormHandle } from '../components/projects/ProjectCreateForm';
 import { ProjectActivityTab } from '../components/projects/ProjectActivityTab';
 import { ProjectNotesTab } from '../components/projects/ProjectNotesTab';
@@ -67,6 +69,8 @@ function TaskRow({ task, onUnassign, busy }: { task: TaskRecord; onUnassign: (ta
 export function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
   const projectId = Number(id);
+  const favorites = useFavoriteControls();
+  const pinned = favorites.items.some((item) => item.kind === 'PROJECT' && item.id === projectId);
   const navigate = useNavigate();
   const { announce } = useAnnouncement();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -187,14 +191,19 @@ export function ProjectDetailPage() {
               <ChevronLeft className="h-4 w-4" aria-hidden />
               Back to projects
             </Button>
+            {project && (
+              <FavoriteButton label="project" pinned={pinned} disabled={busy || favorites.disabled}
+                onClick={() => favorites.save({ action: 'project', id: project.id, favorite: !pinned })} />
+            )}
             {project && <Button onClick={() => navigate(`/tasks/board?project=${projectId}`)}>Open board</Button>}
             {project && <Button onClick={showEditPanel} disabled={busy}>Edit</Button>}
             {project && <Button variant="danger" onClick={() => setDeleteOpen(true)} disabled={busy}><Trash2 className="h-4 w-4" aria-hidden />Delete</Button>}
           </>
         }
-        className="mb-0"
+        className="mb-0 [&>div]:max-w-full"
       />
 
+      <FavoriteFeedback controls={favorites} />
       <QueryState isLoading={isLoading} isError={hasError} isEmpty={!isLoading && !hasError && !project} emptyMessage="Project not found." />
 
       {project && (

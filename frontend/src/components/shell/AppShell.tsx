@@ -9,6 +9,7 @@ import { useMediaQuery } from './useMediaQuery';
 import { useRouteFocus } from './useRouteFocus';
 import { buildBreadcrumbs, buildNavGroups } from './navigation';
 import type { AuthUser } from '../../authContext';
+import { useFavorites } from '../../hooks/useFavorites';
 
 /** Matches Tailwind's `lg`. Below this the sidebar renders as a labelled rail. */
 const FULL_SIDEBAR_QUERY = '(min-width: 1024px)';
@@ -60,7 +61,8 @@ export function AppShell({
   const mainRef = useRef<HTMLElement>(null);
   const hasFullSidebar = useMediaQuery(FULL_SIDEBAR_QUERY);
 
-  const groups = useMemo(() => buildNavGroups(includeDeveloper), [includeDeveloper]);
+  const { data: favorites } = useFavorites();
+  const groups = useMemo(() => buildNavGroups(includeDeveloper, favorites), [includeDeveloper, favorites]);
   const crumbs = useMemo(() => buildBreadcrumbs(location.pathname), [location.pathname]);
   const routeLabel = crumbs[crumbs.length - 1]?.label ?? 'Tracker';
 

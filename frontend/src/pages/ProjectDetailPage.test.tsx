@@ -1,9 +1,10 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectDetailPage } from './ProjectDetailPage';
+import { ProjectsPage } from './ProjectsPage';
 import { AnnouncementContext } from '../announcementContext';
 
 function jsonResponse(body: unknown, status = 200) {
@@ -42,8 +43,17 @@ const TASKS = [
 ];
 
 function mockFetch() {
-  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+  let pinned = false;
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith('/api/v1/favorites/projects/1')) {
+      pinned = JSON.parse(String(init?.body)).favorite;
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
+    if (url.endsWith('/api/v1/favorites')) {
+      return jsonResponse([{ kind: 'BOARD', id: 1, label: 'Board' }, ...(pinned ? [{ kind: 'PROJECT', id: 1, label: PROJECT.name }] : [])]);
+    }
+    if (url.endsWith('/api/v1/projects')) return jsonResponse([PROJECT]);
     if (url.includes('/api/v1/projects/1/overview')) return jsonResponse(OVERVIEW);
     if (url.includes('/api/v1/projects/1/milestones')) return jsonResponse(OVERVIEW.milestones);
     if (url.includes('/api/v1/projects/1/tasks')) return jsonResponse(TASKS);
@@ -62,6 +72,7 @@ function renderPage(initialPath = '/tasks/projects/1') {
       <AnnouncementContext.Provider value={{ message: '', announce: () => {} }}>
         <MemoryRouter initialEntries={[initialPath]}>
           <Routes>
+            <Route path="/tasks/projects" element={<ProjectsPage />} />
             <Route path="/tasks/projects/:id" element={<ProjectDetailPage />} />
           </Routes>
         </MemoryRouter>
@@ -75,6 +86,25 @@ afterEach(() => {
 });
 
 describe('ProjectDetailPage - Project Command Center', () => {
+  it('pins on a project card without navigating and unpins from the project page', async () => {
+    mockFetch();
+    const user = userEvent.setup();
+    renderPage('/tasks/projects');
+    const pin = await screen.findByRole('button', { name: 'Pin Checkout revamp' });
+    await waitFor(() => expect(pin).toBeEnabled());
+    await user.click(pin);
+    expect(fetch).toHaveBeenCalledWith('/api/v1/favorites/projects/1', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ favorite: true }),
+    }));
+    expect(await screen.findByRole('button', { name: 'Unpin Checkout revamp' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('link', { name: /Checkout revamp/ }));
+    await user.click(await screen.findByRole('button', { name: 'Unpin project' }));
+    expect(fetch).toHaveBeenCalledWith('/api/v1/favorites/projects/1', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ favorite: false }),
+    }));
+    expect(await screen.findByRole('button', { name: 'Pin project' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('renders all six command center tabs and defaults to Overview', async () => {
     mockFetch();
     renderPage();

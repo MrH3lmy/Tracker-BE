@@ -2,6 +2,7 @@ package com.taskpriority.task.application;
 
 import com.taskpriority.auth.CurrentUserService;
 import com.taskpriority.board.BoardMovePolicy;
+import com.taskpriority.model.BoardColumn;
 import com.taskpriority.model.Status;
 import com.taskpriority.model.Task;
 import com.taskpriority.repository.BoardColumnRepository;
@@ -179,6 +180,22 @@ public class ImportService {
         Map<Status, Long> additions = new EnumMap<>(Status.class);
         for (Task task : pending) additions.merge(task.getStatus(), 1L, Long::sum);
         BoardMovePolicy.forUpdate(userId, columns, taskRepository).checkUnassignedImport(userId, additions);
+
+        // Append in file order under the same board locks. Read the workflow and
+        // current positions once per batch, including for mixed-status imports.
+        Map<Status, Long> columnIds = new EnumMap<>(Status.class);
+        for (BoardColumn column : columns.findAllByUserIdOrderByPositionAsc(userId)) {
+            if (column.getStatus() != null) columnIds.putIfAbsent(column.getStatus(), column.getId());
+        }
+        Map<Status, Integer> positions = new EnumMap<>(Status.class);
+        for (TaskRepository.LastPosition last : taskRepository.lastPositions(userId)) {
+            positions.put(last.getTaskStatus(), Math.max(0, last.getLastPosition()));
+        }
+        for (Task task : pending) {
+            Status status = task.getStatus();
+            task.setBoardColumnId(columnIds.get(status));
+            task.setPosition(positions.merge(status, BoardColumn.TASK_POSITION_STEP, Math::addExact));
+        }
         return taskRepository.saveAll(pending);
     }
 }
