@@ -3,6 +3,8 @@ import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { Button, cn } from '../ui';
 import { Inbox } from '../ui/icons';
+import type { TaskRecord } from '../tasks/taskTypes';
+import { Capacity } from './Capacity';
 import { BoardCard } from './BoardCard';
 import type { BoardColumnRecord, BoardColumnModel } from './boardTypes';
 import { blockedShare } from './boardUtils';
@@ -14,6 +16,8 @@ export interface BoardColumnProps {
   columns: BoardColumnRecord[];
   onMove: (taskId: number, columnId: number) => void;
   onPreview?: (id: number) => void;
+  onLaneMove?: (task: TaskRecord) => void;
+  lane?: { index: number; label: string; batch: number };
   projectNames?: Map<number, string>;
   busy?: boolean;
   /** True while any card is being dragged, so drop affordances only exist during a drag. */
@@ -46,31 +50,37 @@ export function BoardColumn({
   columns,
   onMove,
   onPreview,
+  onLaneMove,
+  lane,
   projectNames,
   busy = false,
   dragActive = false,
   fullWidth = false,
 }: BoardColumnProps) {
   const { column, tasks, counts } = model;
-  const { setNodeRef, isOver } = useDroppable({ id: `column-${column.id}`, data: { columnId: column.id } });
+  const { setNodeRef, isOver } = useDroppable({
+    id: lane ? `cell-${lane.index}-${column.id}` : `column-${column.id}`,
+    data: { columnId: column.id, laneIndex: lane?.index },
+  });
   const share = blockedShare(counts);
   const sectionRef = useRef<HTMLElement>(null);
-  const [limit, setLimit] = useState(CARD_BATCH_SIZE);
+  const [batch] = useState(lane?.batch ?? CARD_BATCH_SIZE);
+  const [limit, setLimit] = useState(batch);
   // Only mounted cards participate in dnd-kit. Counts and drop positions still use the full column.
   const visibleTasks = useMemo(() => tasks.slice(0, limit), [tasks, limit]);
   const visibleIds = useMemo(() => visibleTasks.map((task) => task.id), [visibleTasks]);
 
   useLayoutEffect(() => {
     // Continue keyboard navigation at the first revealed task, even when the button disappears.
-    if (limit === CARD_BATCH_SIZE) return;
-    const firstNewCard = sectionRef.current?.getElementsByTagName('article')[limit - CARD_BATCH_SIZE];
+    if (limit === batch) return;
+    const firstNewCard = sectionRef.current?.getElementsByTagName('article')[limit - batch];
     firstNewCard?.querySelector('a')?.focus();
-  }, [limit]);
+  }, [batch, limit]);
 
   return (
     <section
       ref={sectionRef}
-      aria-label={`${column.name} column, ${counts.total} ${counts.total === 1 ? 'task' : 'tasks'}`}
+      aria-label={`${lane ? lane.label + ", " : ''}${column.name} column, ${counts.total} ${counts.total === 1 ? 'task' : 'tasks'}`}
       className={cn(
         // A grid track, not a fixed-width rail item: `min-w-0` lets the track
         // shrink to its share of the board instead of forcing the page wider.
@@ -86,7 +96,7 @@ export function BoardColumn({
         its count and blocked count, so repeating all three immediately beneath
         it is pure duplication. The heading stays in the document outline.
       */}
-      {fullWidth ? (
+      {fullWidth || lane ? (
         <h2 className="sr-only">{column.name}</h2>
       ) : (
         <header className="flex shrink-0 flex-col gap-1 px-3 pb-2">
@@ -98,6 +108,7 @@ export function BoardColumn({
               `content-jumping`: a stable numeric slot, so a column going from 9
               to 10 tasks does not shove the heading beside it.
             */}
+            <Capacity column={column} />
             <span
               className="min-w-5 shrink-0 text-right text-[13px] font-semibold text-fg-muted tabular-nums"
               data-numeric
@@ -130,7 +141,7 @@ export function BoardColumn({
           // The column body is the scroll container on the desktop board; below
           // `md` the page scrolls vertically instead (`gesture-conflicts`:
           // "vertical scroll primary").
-          'md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain',
+          lane ? 'min-h-24 flex-1' : 'md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain',
           'transition-colors duration-(--duration-fast)',
           // Drop affordance exists only during a drag -- a permanent tint is
           // decoration, and decoration is what P1 forbids. It reads through a
@@ -148,10 +159,13 @@ export function BoardColumn({
                 columns={columns}
                 busy={busy}
                 onPreview={onPreview}
+                onLaneMove={onLaneMove}
                 projectName={task.projectId != null ? projectNames?.get(task.projectId) : undefined}
                 onMove={(columnId) => onMove(task.id, columnId)}
               />
             ))
+          ) : lane ? (
+            <p className="rounded-md border border-dashed border-line px-2 py-5 text-center text-xs text-fg-subtle">Drop here</p>
           ) : (
             /*
               A designed empty column, not a dashed grey box -- and deliberately
@@ -173,7 +187,7 @@ export function BoardColumn({
         {visibleTasks.length < tasks.length && (
           <Button
             disabled={dragActive}
-            onClick={() => setLimit((current) => current + CARD_BATCH_SIZE)}
+            onClick={() => setLimit((current) => current + batch)}
             aria-label={`Show more tasks in ${column.name}, ${visibleTasks.length} of ${counts.total} shown`}
           >
             Show more ({visibleTasks.length} of {counts.total})

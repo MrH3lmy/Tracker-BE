@@ -1,11 +1,13 @@
 import { Button, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '../ui';
 import { ArrowRight, Check, CornerUpRight } from '../ui/icons';
+import { atCapacity } from '../board/swimlanes';
 import type { BoardColumnRecord } from '../board/boardTypes';
 
 export interface TaskMoveMenuProps {
   taskTitle: string;
   columns: BoardColumnRecord[];
   currentColumnId?: number;
+  onLaneMove?: () => void;
   onMove: (columnId: number) => void;
   disabled?: boolean;
   size?: 'sm' | 'md';
@@ -33,6 +35,7 @@ export function TaskMoveMenu({
   taskTitle,
   columns,
   currentColumnId,
+  onLaneMove,
   onMove,
   disabled = false,
   size = 'sm',
@@ -62,10 +65,11 @@ export function TaskMoveMenu({
         <MenuSeparator />
         {columns.map((column) => {
           const isCurrent = column.id === currentColumnId;
+          const full = atCapacity(column) && !isCurrent;
           return (
             <MenuItem
               key={column.id}
-              disabled={isCurrent}
+              disabled={isCurrent || full}
               onSelect={() => onMove(column.id)}
               // The current column is named too, so the menu also answers
               // "where is this task now?" without a separate affordance.
@@ -77,10 +81,15 @@ export function TaskMoveMenu({
                 <ArrowRight className="h-4 w-4 shrink-0 text-fg-subtle" aria-hidden />
               )}
               <span className="min-w-0 flex-1 truncate">{column.name}</span>
+              {full && <span className="text-xs text-caution">Full · {column.usage}/{column.wipLimit}</span>}
               {isCurrent && <span className="text-xs text-fg-subtle">Current</span>}
             </MenuItem>
           );
         })}
+        {onLaneMove && <>
+          <MenuSeparator />
+          <MenuItem onSelect={onLaneMove}>Move across lanes…</MenuItem>
+        </>}
       </MenuContent>
     </Menu>
   );

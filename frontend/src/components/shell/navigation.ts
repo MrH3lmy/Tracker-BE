@@ -2,6 +2,10 @@ import type { ComponentType } from 'react';
 import {
   AlertTriangle,
   Calendar,
+  CalendarDays,
+  List,
+  ListChecks,
+  Target,
   Columns3,
   FolderKanban,
   Flame,
@@ -51,7 +55,7 @@ const NAV_ICONS: Record<string, NavIcon> = {
  * the places work *lives* with the tools that configure it. These two groups are
  * the separation; they are labelled, not merely spaced apart.
  */
-const WORKSPACE_LABELS = ['Today', 'Tasks', 'Habits', 'Notes', 'Calendar', 'Insights'];
+const WORKSPACE_LABELS = ['Today', 'Tasks', 'Habits', 'Notes', 'Calendar'];
 
 const toNavItem = ({ label, path }: { label: string; path: string }): NavItem => ({
   label,
@@ -66,7 +70,7 @@ export const workspaceNavItems: NavItem[] = appTabs
 
 /** Tools that act on the workspaces rather than holding work themselves. */
 export const manageNavItems: NavItem[] = appTabs
-  .filter(({ label }) => !WORKSPACE_LABELS.includes(label))
+  .filter(({ label }) => ['Search', 'Settings', 'Import'].includes(label))
   .map(toNavItem);
 
 export const developerNavItems: NavItem[] = developerTabs.map(toNavItem);
@@ -77,6 +81,13 @@ export function buildNavGroups(includeDeveloper: boolean): NavGroup[] {
     { id: 'agile', label: 'Agile', items: [
       { label: 'Boards', path: '/tasks/board', icon: Columns3 },
       { label: 'Projects', path: '/tasks/projects', icon: FolderKanban },
+      { label: 'Backlog', path: '/backlog', icon: List },
+      { label: 'Sprints', path: '/sprints', icon: CalendarDays },
+    ] },
+    { id: 'analytics', label: 'Analytics', items: [
+      { label: 'Reports', path: '/reports', icon: Target },
+      { label: 'Insights', path: '/insights', icon: TrendingUp },
+      { label: 'Weekly Review', path: '/weekly-review', icon: ListChecks },
     ] },
     { id: 'manage', label: 'Manage', items: manageNavItems },
   ];

@@ -85,3 +85,18 @@ it('confirms deletion separately from saving and preserves edits on cancel', asy
   expect(onDelete).toHaveBeenCalledOnce();
   expect(onSave).not.toHaveBeenCalled();
 });
+
+it('preserves, updates and removes individual work limits', async () => {
+  const { user, onSave } = setup({
+    ...board, columns: board.columns.map((column) => ({ ...column, wipLimit: 5 })),
+  });
+  const limit = screen.getByLabelText('Backlog work limit');
+  expect(limit).toHaveValue(5);
+  await user.clear(limit);
+  const other = screen.getByLabelText('In progress work limit');
+  await user.clear(other);
+  await user.type(other, '3');
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(onSave.mock.calls[0][0].columns.slice(0, 3).map((column: { wipLimit: number | null }) => column.wipLimit))
+    .toEqual([null, 5, 3]);
+});

@@ -188,6 +188,15 @@ describe('resolveDrop - what a finished drag actually moves', () => {
     });
   });
 
+  it('appends after the last card when the destination is another lane in the same column', () => {
+    const otherLane = new Map([[1, [tasks[1]]]]);
+    expect(resolveDrop(1, 'column-1', tasks, otherLane)).toEqual({
+      task: tasks[0],
+      targetColumnId: 1,
+      targetIndex: 1,
+    });
+  });
+
   it('is not a move when the task lands exactly where it started', () => {
     // Task 2 dropped on its own column body appends at index 1 - where it is.
     expect(resolveDrop(2, 'column-1', tasks, byColumn)).toBeNull();

@@ -1,5 +1,6 @@
 package com.taskpriority.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -15,7 +16,10 @@ import java.util.List;
 @Entity
 @Table(name = "saved_board_views")
 public class SavedBoardView {
-    public record DisplayColumn(String name, Status status) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record DisplayColumn(String name, Status status, Integer wipLimit) {
+        public DisplayColumn(String name, Status status) { this(name, status, null); }
+    }
 
     public record Layout(List<Long> projectIds, List<DisplayColumn> columns) {
         public Layout {

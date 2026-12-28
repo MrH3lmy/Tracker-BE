@@ -1,5 +1,6 @@
 package com.taskpriority.repository;
 
+import com.taskpriority.board.BoardLaneResponse;
 import com.taskpriority.model.Status;
 import com.taskpriority.model.Task;
 import jakarta.persistence.LockModeType;
@@ -17,6 +18,20 @@ import java.util.Optional;
 public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificationExecutor<Task> {
 
     List<Task> findByUserId(Long userId);
+
+    @Query("select new com.taskpriority.board.BoardLaneResponse(t.id, t.boardEpic, t.boardCategory) " +
+            "from Task t where t.userId = :userId and (t.boardEpic is not null or t.boardCategory is not null) order by t.id")
+    List<BoardLaneResponse> findBoardLanes(@Param("userId") Long userId);
+
+    interface ProjectTotal {
+        Long getProjectId();
+        long getQuantity();
+    }
+
+    @Query("select t.projectId as projectId, count(t.id) as quantity from Task t " +
+            "where t.userId = :userId and t.status = :status and (:taskId is null or t.id <> :taskId) group by t.projectId")
+    List<ProjectTotal> columnTotalsExcluding(@Param("userId") Long userId, @Param("status") Status status,
+                                            @Param("taskId") Long taskId);
 
     Optional<Task> findByUserIdAndId(Long userId, Long id);
 

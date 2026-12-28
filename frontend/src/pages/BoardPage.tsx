@@ -8,7 +8,6 @@ import {
   closestCenter,
   useSensor,
   useSensors,
-  type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
@@ -20,7 +19,7 @@ import { BoardControls } from '../components/board/BoardControls';
 import { BoardFilters } from '../components/board/BoardFilters';
 import { BoardTaskPanel } from '../components/board/BoardTaskPanel';
 import {
-  boardColumns, FILTERS, groupByColumn, insertionIndex, matchesBoardFilters, readFilters,
+  boardColumns, FILTERS, groupByColumn, matchesBoardFilters, readFilters,
 } from '../components/board/boardViews';
 import { BoardColumn } from '../components/board/BoardColumn';
 import { BoardCardShell } from '../components/board/BoardCard';
@@ -31,16 +30,20 @@ import {
   buildColumnModels,
   fitsAllColumns,
   fittedColumnWidth,
-  resolveDrop,
   summariseBoard,
 } from '../components/board/boardUtils';
 import { useElementWidth } from '../components/board/useElementWidth';
-import type { TaskRecord } from '../components/tasks/taskTypes';
 import { matchesFocus, type Focus } from '../components/scheduler/schedulerStyleUtils';
-import { useBoardColumnsQuery, useProjectsQuery, useTaskMutations, useTasksQuery } from '../hooks/useApiQueries';
-import { Button, EmptyState, SegmentedControl, cn } from '../components/ui';
+import { useBoardColumnsQuery, useProjectsQuery, useTasksQuery } from '../hooks/useApiQueries';
+import { Button, EmptyState, SegmentedControl, Select, cn } from '../components/ui';
 import { Columns3, RefreshCw } from '../components/ui/icons';
-import { useUndoToast } from '../undoToastContext';
+import { BoardPlanning } from '../components/sprints/BoardPlanning';
+import { useSprints } from '../components/sprints/useSprints';
+import { useBoardMoves, laneCollision } from '../components/board/useBoardMoves';
+import { LaneMoveDialog } from '../components/board/LaneMoveDialog';
+import { Capacity } from '../components/board/Capacity';
+import { SwimlaneGrid } from '../components/board/SwimlaneGrid';
+import { LANE_LABELS, parseGrouping, withUsage } from '../components/board/swimlanes';
 import { SectionTabs } from '../components/SectionTabs';
 import { TASK_VIEW_TABS } from '../router/routes';
 import { useMediaQuery } from '../components/shell/useMediaQuery';
@@ -83,8 +86,7 @@ export function BoardPage() {
   const [notice, setNotice] = useState<{ text: string; taskId: number } | null>(null);
   const columnsQuery = useBoardColumnsQuery();
   const tasksQuery = useTasksQuery('active');
-  const { moveTask } = useTaskMutations();
-  const { showUndo } = useUndoToast();
+  const sprints = useSprints();
   const { announce } = useAnnouncement();
   const showAllColumns = useMediaQuery(MULTI_COLUMN_QUERY);
   const prefersReducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
@@ -152,7 +154,13 @@ export function BoardPage() {
   const filters = useMemo(() => readFilters(searchParams), [searchParams]);
   const selectBoard = (id: number | null, replace = false) => {
     setNotice(null);
-    setSearchParams(id === null ? {} : { board: String(id) }, { replace });
+    if (replace && id != null && selected?.id === id) return;
+    const params = new URLSearchParams();
+    if (id !== null) params.set('board', String(id));
+    for (const key of ['group', 'sprint']) {
+      if (searchParams.has(key)) params.set(key, searchParams.get(key)!);
+    }
+    setSearchParams(params, { replace });
   };
   const clearFilters = () => {
     setNotice(null);
@@ -170,30 +178,49 @@ export function BoardPage() {
   }, [projectsQuery.data]);
   const projectNames = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
   const scopedProjects = useMemo(() => scope.size ? projects.filter((project) => scope.has(project.id)) : projects, [projects, scope]);
-  const columns = useMemo(() => {
+  const scopedNames = useMemo(() => new Map(scopedProjects.map((p) => [p.id, p.name])), [scopedProjects]);
+  const baseColumns = useMemo(() => {
     const data = columnsQuery.data?.data;
     return boardColumns(Array.isArray(data) ? data : [], selected);
   }, [columnsQuery.data, selected]);
   const allTasks = useMemo(() => {
     const data = tasksQuery.data?.data;
     if (!Array.isArray(data)) return [];
-    const ids = new Set(columns.map((column) => column.id));
-    const byStatus = new Map(columns.map((column) => [column.status, column.id]));
+    const ids = new Set(baseColumns.map((column) => column.id));
+    const byStatus = new Map(baseColumns.map((column) => [column.status, column.id]));
     // Use a canonical status column for older tasks whose column link is missing.
     return data.map((task) => {
       if (task.boardColumnId != null && ids.has(task.boardColumnId)) return task;
       return { ...task, boardColumnId: task.status ? byStatus.get(task.status) : undefined };
     });
-  }, [tasksQuery.data, columns]);
+  }, [tasksQuery.data, baseColumns]);
   const scopedTasks = useMemo(() => {
     // Never momentarily show the global workload while a deep link is loading or unavailable.
     if (missing) return [];
     return scope.size ? allTasks.filter((task) => task.projectId != null && scope.has(task.projectId)) : allTasks;
   }, [allTasks, scope, missing]);
-  const tasks = useMemo(
+  const columns = useMemo(() => withUsage(baseColumns, scopedTasks), [baseColumns, scopedTasks]);
+  const filteredTasks = useMemo(
     () => scopedTasks.filter((task) => matchesFocus(task.area, focus) && matchesBoardFilters(task, filters)),
     [scopedTasks, focus, filters],
   );
+  const grouping = parseGrouping(searchParams.get('group'));
+  const sprintParam = searchParams.get('sprint');
+  const sprintId = sprintParam === null ? null : Number(sprintParam) || -1;
+  const sprint = sprints.data?.find((item) => item.id === sprintId && item.state !== 'CLOSED');
+  const setSprint = (id: number | null) => {
+    setNotice(null);
+    updateParams((params) => {
+      if (id == null) params.delete('sprint');
+      else params.set('sprint', String(id));
+      params.delete('column');
+    }, { replace: false });
+  };
+  const tasks = useMemo(() => {
+    if (sprintId === null) return filteredTasks;
+    const assigned = new Set(sprint?.taskIds);
+    return filteredTasks.filter((task) => assigned.has(task.id));
+  }, [filteredTasks, sprintId, sprint]);
   const tasksByColumn = useMemo(() => groupByColumn(tasks, columns), [columns, tasks]);
   const unmatched = useMemo(() => tasks.filter((task) => task.boardColumnId == null), [tasks]);
   const card = searchParams.get('card');
@@ -225,7 +252,7 @@ export function BoardPage() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  const isLoading = columnsQuery.isLoading || tasksQuery.isLoading || (missing && boards.list.isLoading);
+  const isLoading = (sprintId !== null && sprints.isLoading) || columnsQuery.isLoading || tasksQuery.isLoading || (missing && boards.list.isLoading);
   const hasError = isQueryError(columnsQuery.data) || isQueryError(tasksQuery.data);
   const hasData = columns.length > 0 && !missing;
 
@@ -236,64 +263,20 @@ export function BoardPage() {
   const activeTask = activeTaskId == null ? undefined : tasks.find((task) => task.id === activeTaskId);
   const visibleModels = showAllColumns ? columnModels : activeModel ? [activeModel] : [];
 
-  /**
-   * The one place a move is performed, whether it came from the move menu or
-   * from a drag. Both paths get the same optimistic mutation, the same
-   * announcement and the same undo, so the menu is a first-class mechanism
-   * rather than a fallback (`dragging-alternative`, WCAG 2.2 AA).
-   */
-  const commitMove = (task: TaskRecord, targetColumnId: number, targetIndex: number) => {
-    if (moveTask.isPending) return;
-    const target = columns.find((column) => column.id === targetColumnId);
-    const source = columns.find((column) => column.id === task.boardColumnId);
-    if (!target || !source) return;
-    const full = groupByColumn(allTasks, columns);
-    const previousIndex = full.get(source.id)?.findIndex((item) => item.id === task.id) ?? -1;
-    const position = insertionIndex(task.id, targetIndex, tasksByColumn.get(target.id) ?? [], full.get(target.id) ?? []);
-    if (source.id === target.id && previousIndex === position) return;
-    setNotice(null);
-    const rejected = () => {
-      const text = 'Move rejected. Check unfinished prerequisites and try again.';
-      announce(text);
-      setNotice({ text, taskId: task.id });
-    };
-    moveTask.mutate(
-      { id: task.id, body: { boardColumnId: target.id, status: target.status, position } },
-      {
-        onSuccess: (result) => {
-          if (!result.ok) return rejected();
-          const text = `"${task.title}" moved to ${target.name}.`;
-          announce(text);
-          if (filters.status && filters.status !== target.status) {
-            setNotice({ text: 'Moved to ' + target.name + ' and hidden by the status filter.', taskId: task.id });
-          }
-          showUndo(text, () => moveTask.mutate(
-            { id: task.id, body: { boardColumnId: source.id, status: source.status, position: previousIndex } },
-            { onSuccess: (response) => response.ok ? setNotice(null) : rejected(), onError: rejected },
-          ));
-        },
-        onError: rejected,
-      },
-    );
-  };
-
-  /** Menu-driven move: appends to the end of the destination column. */
-  const handleMenuMove = (taskId: number, targetColumnId: number) => {
-    const task = tasks.find((candidate) => candidate.id === taskId);
-    if (!task || task.boardColumnId === targetColumnId) return;
-    const targetIndex = (tasksByColumn.get(targetColumnId) ?? []).length;
-    commitMove(task, targetColumnId, targetIndex);
-  };
-
+  const moves = useBoardMoves({
+    boardId: selected?.id, grouping, projects: scopedNames, allowUnassigned: !scope.size,
+    columns, allTasks, tasks, tasksByColumn, filters, setNotice,
+  });
   const handleDragStart = (event: DragStartEvent) => setActiveTaskId(Number(event.active.id));
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    setActiveTaskId(null);
-    // Movement semantics live in `resolveDrop` so they are unit-testable
-    // without a pointer; this handler only decides whether to commit.
-    const drop = resolveDrop(event.active.id, event.over?.id, tasks, tasksByColumn);
-    if (!drop) return;
-    commitMove(drop.task, drop.targetColumnId, drop.targetIndex);
+  const columnProps = {
+    columns, busy: moves.busy, dragActive: activeTaskId != null,
+    onMove: moves.onMove, onLaneMove: moves.onLaneMove, onPreview: openPreview,
+    projectNames, fullWidth: !showAllColumns,
+  };
+  const gridStyle = {
+    minWidth: scrollColumns ? visibleModels.length * columnWidth : undefined,
+    gridTemplateColumns: `repeat(${Math.max(visibleModels.length, 1)}, minmax(0, 1fr))`,
+    maxWidth: showAllColumns ? Math.max(visibleModels.length, 1) * MAX_COLUMN_WIDTH_PX : undefined,
   };
 
   return (
@@ -335,6 +318,22 @@ export function BoardPage() {
             onClear={clearFilters}
           />}
         </div>
+        {!missing && <div className="flex flex-wrap items-center justify-between gap-2">
+          <BoardPlanning tasks={filteredTasks} sprintId={sprintId} onSprintChange={setSprint} onPreview={openPreview} />
+          <div className="w-full sm:w-44">
+            <Select aria-label="Swimlanes" value={grouping ?? ''} onChange={(event) => {
+              const value = event.target.value;
+              updateParams((params) => {
+                if (value) params.set('group', value);
+                else params.delete('group');
+              }, { replace: true });
+            }}>
+              <option value="">No swimlanes</option>
+              {Object.entries(LANE_LABELS).map(([key, label]) =>
+                <option key={key} value={key}>By {label.toLowerCase()}</option>)}
+            </Select>
+          </div>
+        </div>}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
             <h1 className="sr-only">{selected?.name ?? 'Board'}</h1>
@@ -432,7 +431,18 @@ export function BoardPage() {
           {scope.size > scopedProjects.length && projectsQuery.data?.ok && (
             <p className="mx-4 mb-2 text-sm text-caution">A project is unavailable. Edit this board to update its scope.</p>
           )}
-          {tasks.length === 0 && (focus !== 'all' || FILTERS.some((name) => filters[name])) && (
+          {sprintId !== null && !sprint && <div className="mx-4 mb-2 flex items-center gap-2 text-sm" role="alert">
+            Sprint unavailable or closed.
+            <Button size="sm" onClick={() => setSprint(null)}>Return to Kanban</Button>
+          </div>}
+          {moves.fields.isError && <div className="mx-4 mb-2 flex items-center gap-2 text-sm" role="alert">
+            Epic and category details are unavailable.
+            <Button size="sm" onClick={() => void moves.fields.refetch()}>Retry lanes</Button>
+          </div>}
+          {moves.needsFields && moves.fields.isLoading && <p className="mx-4 text-sm">Loading lanes…</p>}
+          {moves.dialog && <LaneMoveDialog initial={moves.dialog} columns={columns} projects={scopedNames}
+            metadata={moves.metadata} allowUnassigned={!scope.size} onSubmit={moves.onSubmit} onClose={moves.onClose} />}
+          {tasks.length === 0 && (sprintId === null || sprint) && (focus !== 'all' || FILTERS.some((name) => filters[name])) && (
             <div className="mx-4 mb-2 flex flex-wrap items-center gap-2 text-sm text-fg-muted">
               No tasks match these filters.
               <Button size="sm" onClick={clearFilters}>Show all tasks on this board</Button>
@@ -502,6 +512,7 @@ export function BoardPage() {
                         <span className="text-xs tabular-nums" data-numeric>
                           {model.counts.total}
                         </span>
+                        <Capacity column={model.column} />
                         {/* `color-not-only`: the caution tint is always backed by the word. */}
                         {model.counts.blocked > 0 && (
                           <span className="rounded-full bg-caution-soft px-1.5 text-[11px] font-semibold text-caution">
@@ -518,9 +529,9 @@ export function BoardPage() {
 
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCenter}
+            collisionDetection={grouping ? laneCollision : closestCenter}
             onDragStart={handleDragStart}
-            onDragEnd={handleDragEnd}
+            onDragEnd={(event) => { setActiveTaskId(null); moves.onDrop(event); }}
             onDragCancel={() => setActiveTaskId(null)}
           >
             {/*
@@ -531,31 +542,17 @@ export function BoardPage() {
             */}
             <div className="min-h-0 flex-1 px-1 sm:px-3">
               <div ref={measureBoard} className="h-full min-h-0 min-w-0">
-                <div ref={viewport} className="h-full md:snap-x md:overflow-x-auto">
-                  <div
-                    className={cn('grid h-full min-h-0', !showAllColumns && 'w-full')}
-                    style={{
-                      minWidth: scrollColumns ? visibleModels.length * columnWidth : undefined,
-                      gridTemplateColumns: `repeat(${Math.max(visibleModels.length, 1)}, minmax(0, 1fr))`,
-                      // Keeps a two- or three-column board from stretching into
-                      // very wide lists on a large screen.
-                      maxWidth: showAllColumns ? Math.max(visibleModels.length, 1) * MAX_COLUMN_WIDTH_PX : undefined,
-                    }}
-                  >
-                    {visibleModels.map((model) => (
-                      <BoardColumn
-                        key={`${boardId}-${focus}-${model.column.id}`}
-                        model={model}
-                        columns={columns}
-                        busy={moveTask.isPending}
-                        dragActive={activeTaskId != null}
-                        onMove={handleMenuMove}
-                        onPreview={openPreview}
-                        projectNames={projectNames}
-                        fullWidth={!showAllColumns}
-                      />
-                    ))}
-                  </div>
+                <div ref={viewport} className={cn('h-full md:snap-x md:overflow-x-auto', grouping && 'md:overflow-y-auto')}>
+                  {grouping ? (
+                    <SwimlaneGrid key={`${boardId}-${grouping}-${sprintId}`} {...columnProps}
+                      style={gridStyle} models={visibleModels} lanes={moves.lanes} />
+                  ) : (
+                    <div className={cn('grid h-full min-h-0', !showAllColumns && 'w-full')} style={gridStyle}>
+                      {visibleModels.map((model) => (
+                        <BoardColumn key={`${boardId}-${focus}-${sprintId}-${model.column.id}`} model={model} {...columnProps} />
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

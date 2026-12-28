@@ -6,6 +6,8 @@ export interface BoardColumnRecord {
   name: string;
   status?: TaskStatus;
   position: number;
+  wipLimit?: number | null;
+  usage?: number;
 }
 
 /** Backend-reported readiness totals for one column. Never derived client-side. */

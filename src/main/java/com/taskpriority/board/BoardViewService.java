@@ -85,7 +85,7 @@ public class BoardViewService {
             if (!remaining.remove(status)) {
                 throw new IllegalArgumentException("Duplicate board column status: " + status);
             }
-            columns.add(new SavedBoardView.DisplayColumn(column.name().strip(), status));
+            columns.add(new SavedBoardView.DisplayColumn(column.name().strip(), status, column.wipLimit()));
         }
         if (!remaining.isEmpty()) {
             throw new IllegalArgumentException("Missing board column statuses: " + remaining);

@@ -62,3 +62,45 @@ Responses add `id` and `favorite`. Use an empty `projectIds` array for all proje
 Board names are limited to 80 characters and column labels to 40. Each status must appear once. Invalid layouts return 400. Unknown or inaccessible board and project IDs return 404.
 
 The web app opens `/tasks/board?board=42`. Optional parameters include `project`, `priority` (important or unflagged), `status`, `tag` (a hashtag without the leading #), `q`, `focus`, `column` and `card`. Filters operate within a board's saved scope. Moves use the canonical column ID and a zero-based index in the full destination column after removing the moving task.
+
+## Swimlanes and work limits
+
+The board accepts `group=PROJECT`, `PRIORITY`, `EPIC` or `CATEGORY`, and `sprint=<open sprint ID>`. Omit either parameter for an ungrouped board or continuous Kanban. These choices stay in the URL with the board filters and open card.
+
+A saved column can include a numeric `wipLimit` from 1 to 9999. Omit it or use null for unlimited work. Each limit counts every card with the matching status in the saved board’s project scope, including cards hidden by the current filter or sprint. Entering any full scope fails with HTTP 400 and an explanation in `message`. Reordering in place and moving work out remain possible. Ordinary task creates, updates, completion, project changes and column moves use the same checks. CSV imports run separately and can leave a board over its limit.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/api/v1/board-lanes` | 200 with the account’s tasks that have an epic or category. Fields are `taskId`, `epic` and `category`. Missing labels mean unassigned. |
+| POST | `/api/v1/board-lanes/{taskId}/move` | 200 with the updated task. The lane, status and ordering change together or all roll back. |
+
+For example, this request changes the task’s epic and places it first in column 5.
+
+```json
+{"boardId":42,"boardColumnId":5,"position":0,"lane":"EPIC","value":"Checkout"}
+```
+
+Omit `boardId` for the global board. Both the source and destination must be in scope for a named board. The zero-based position uses the full destination column. For a column-only move, omit both `lane` and `value`.
+
+| Lane | Allowed value |
+| --- | --- |
+| PROJECT | A project ID as a string or null to unassign. Confirm reassignment in the client. Remove incoming and outgoing dependencies before moving a task to another project. |
+| PRIORITY | `important` or `unflagged` |
+| EPIC, CATEGORY | A trimmed label of up to 80 characters. Send null or a blank string to clear it. |
+
+## Backlog and sprints
+
+Sprints belong to an account. A task on multiple boards has one current sprint assignment. The backlog contains unfinished, unassigned tasks regardless of workflow column. The board drawer narrows that list to the current scope and filters. The standalone views are `/backlog`, `/sprints` and `/reports`.
+
+| Method | Path | Request and success |
+| --- | --- | --- |
+| GET | `/api/v1/sprints` | 200 with planned, active and closed sprints and their reports |
+| POST | `/api/v1/sprints` | Send `name`, `startDate` and `endDate`. Returns 201 with the planned sprint. |
+| PUT | `/api/v1/sprints/{id}` | Replace the name and dates of a planned sprint. Returns 204. |
+| POST | `/api/v1/sprints/{id}/start` | Start a planned sprint. Only one sprint can be active. Returns 204. |
+| PUT | `/api/v1/sprints/tasks/{taskId}` | Send `{"sprintId":7}` to assign unfinished work or `{"sprintId":null}` for backlog. Returns 204. |
+| POST | `/api/v1/sprints/{id}/close` | Send `{"carryToSprintId":8}` for a planned sprint or `{"carryToSprintId":null}` for backlog. Returns 204. |
+
+Names are at most 80 characters. Dates use YYYY-MM-DD, with the end on or after the start. Dates do not trigger automatic transitions. Assignment and close require explicit destination fields, even for backlog.
+
+Each sprint includes `id`, name, dates, `state` (PLANNED, ACTIVE or CLOSED), `taskIds`, `completedTaskIds`, `cancelledTaskIds`, `carriedTaskIds` and `focusMinutes`. The planned count reflects current membership until close. Closing freezes that membership and its outcomes. Only unfinished tasks carry forward. Carried work includes tasks returned to backlog. Focus sums actual minutes from completed or abandoned sessions ending while the task belonged to the active sprint. Moving a task later leaves those minutes in their original sprint.

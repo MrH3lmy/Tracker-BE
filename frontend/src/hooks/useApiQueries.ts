@@ -237,9 +237,10 @@ export const useNotificationsUnreadCountQuery = (enabled = true) => useQuery({
   refetchInterval: 60000,
 });
 
-const invalidateTaskFamily = (qc: ReturnType<typeof useQueryClient>) => {
+export const invalidateTaskFamily = (qc: ReturnType<typeof useQueryClient>) => {
   qc.invalidateQueries({ queryKey: ['tasks'] });
   qc.invalidateQueries({ queryKey: queryKeys.homeToday });
+  qc.invalidateQueries({ queryKey: ['sprints'] });
   qc.invalidateQueries({ queryKey: ['planning'] });
   qc.invalidateQueries({ queryKey: ['matrix'] });
   qc.invalidateQueries({ queryKey: ['scheduler'] });
@@ -395,7 +396,10 @@ export function useMilestoneMutations() {
 
 export function useFocusSessionMutations() {
   const qc = useQueryClient();
-  const onSuccess = () => qc.invalidateQueries({ queryKey: ['focus-sessions'] });
+  const onSuccess = () => {
+    qc.invalidateQueries({ queryKey: ['focus-sessions'] });
+    qc.invalidateQueries({ queryKey: ['sprints'] });
+  };
   return {
     startSession: useMutation({ mutationFn: (taskId: number | null) => apiJson<FocusSessionRecord>('POST', '/api/v1/focus-sessions', { taskId }), onSuccess }),
     pauseSession: useMutation({ mutationFn: (id: number) => apiJson<FocusSessionRecord>('PATCH', `/api/v1/focus-sessions/${id}/pause`), onSuccess }),
