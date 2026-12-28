@@ -1,3 +1,4 @@
+import { TaskLink } from '../tasks/TaskLink';
 import { useState } from 'react';
 import type { ApiCallResult } from '../../apiClient';
 import type { HabitRecord } from '../habits/habitTypes';
@@ -106,7 +107,9 @@ function UnscheduledRow({
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-line bg-card p-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-sm font-medium text-fg">{title}</span>
+        <span className="truncate text-sm font-medium text-fg">
+          {kind === 'TASK' ? <TaskLink to={'/tasks/' + id} className="hover:text-brand hover:underline">{title}</TaskLink> : title}
+        </span>
         <div className="flex shrink-0 items-center gap-1.5">
           {kind === 'HABIT' && <Badge variant="outline">Habit</Badge>}
           {area && <Badge variant="outline">{area}</Badge>}

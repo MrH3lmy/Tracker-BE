@@ -1,5 +1,5 @@
+import { TaskLink } from './TaskLink';
 import * as RadixCollapsible from '@radix-ui/react-collapsible';
-import { Link } from 'react-router-dom';
 import { Badge, Collapsible, cn } from '../ui';
 import { AlertTriangle, ArrowRight, ChevronDown } from '../ui/icons';
 import { formatEnumLabel } from '../../lib/enumLabels';
@@ -54,13 +54,13 @@ export function BlockerDisclosure({ blockers, defaultOpen = false, className, va
           <ul className="mt-1 flex flex-col border-l border-line pl-2">
             {blockers.map((blocker) => (
               <li key={blocker.id}>
-                <Link
+                <TaskLink
                   to={`/tasks/${blocker.id}`}
                   className="flex min-h-7 items-center gap-1 rounded-xs text-[11px] text-fg-muted transition-colors duration-(--duration-fast) hover:text-brand"
                 >
                   <ArrowRight className="h-3 w-3 shrink-0 text-fg-subtle" aria-hidden />
                   <span className="min-w-0 truncate">{blocker.title}</span>
-                </Link>
+                </TaskLink>
               </li>
             ))}
           </ul>
@@ -83,7 +83,7 @@ export function BlockerDisclosure({ blockers, defaultOpen = false, className, va
       <ul className="flex flex-col gap-1">
         {blockers.map((blocker) => (
           <li key={blocker.id}>
-            <Link
+            <TaskLink
               to={`/tasks/${blocker.id}`}
               className="flex min-h-11 items-center justify-between gap-2 rounded-md px-2 py-2 text-sm text-fg transition-colors duration-(--duration-fast) hover:bg-inset"
             >
@@ -92,7 +92,7 @@ export function BlockerDisclosure({ blockers, defaultOpen = false, className, va
                 <span className="truncate">{blocker.title}</span>
               </span>
               {blocker.status && <Badge variant={taskStatusVariant(blocker.status)}>{formatEnumLabel(blocker.status)}</Badge>}
-            </Link>
+            </TaskLink>
           </li>
         ))}
       </ul>

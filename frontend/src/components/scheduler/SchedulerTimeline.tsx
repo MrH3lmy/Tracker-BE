@@ -1,3 +1,4 @@
+import { TaskLink } from '../tasks/TaskLink';
 import type { ScheduledEntryRecord } from './schedulerTypes';
 import { matchesFocus, schedulePriorityVariant, type Focus } from './schedulerStyleUtils';
 import { Badge, Button, cn } from '../ui';
@@ -17,6 +18,11 @@ const timeToMinutes = (time: string) => {
 
 const entryTitle = (entry: ScheduledEntryRecord) => (entry.kind === 'HABIT' ? entry.habit?.title : entry.task?.title) ?? '';
 const entryArea = (entry: ScheduledEntryRecord) => (entry.kind === 'HABIT' ? entry.habit?.area : entry.task?.area);
+
+function EntryTitle({ entry }: { entry: ScheduledEntryRecord }) {
+  if (entry.kind !== 'TASK' || !entry.task?.id) return entryTitle(entry);
+  return <TaskLink to={'/tasks/' + entry.task.id} className="hover:text-brand hover:underline">{entryTitle(entry)}</TaskLink>;
+}
 
 interface SchedulerTimelineProps {
   scheduled: ScheduledEntryRecord[];
@@ -50,9 +56,11 @@ export function SchedulerTimeline({ scheduled, focus, busy, onComplete, onCheckI
           <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
           <span className="font-medium text-fg">Earlier today:</span>
           <span>
-            {earlier
-              .map((entry) => `${entryTitle(entry)} (${entry.startTime.slice(0, 5)}–${entry.endTime.slice(0, 5)})`)
-              .join(', ')}
+            {earlier.map((entry, index) => (
+              <span key={entry.kind + entry.id}>
+                {index > 0 && ', '}<EntryTitle entry={entry} /> ({entry.startTime.slice(0, 5)}–{entry.endTime.slice(0, 5)})
+              </span>
+            ))}
           </span>
         </div>
       )}
@@ -97,7 +105,7 @@ export function SchedulerTimeline({ scheduled, focus, busy, onComplete, onCheckI
                 aria-label={`${entryTitle(entry)}, ${entry.startTime.slice(0, 5)} to ${entry.endTime.slice(0, 5)}`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm font-medium text-fg">{entryTitle(entry)}</span>
+                  <span className="truncate text-sm font-medium text-fg"><EntryTitle entry={entry} /></span>
                   <Badge variant={schedulePriorityVariant(entry.priorityLevel)}>{entry.priorityLevel}</Badge>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">

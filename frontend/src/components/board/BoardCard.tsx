@@ -1,9 +1,9 @@
+import { TaskLink } from '../tasks/TaskLink';
 import { memo, type ReactNode } from 'react';
 import { formatEnumLabel } from '../../lib/enumLabels';
 import { statusColors } from './statusColors';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Link } from 'react-router-dom';
 import type { TaskRecord } from '../tasks/taskTypes';
 import { formatDateShort, formatMinutes, isOverdue } from '../tasks/taskUtils';
 import { BlockerDisclosure } from '../tasks/BlockerDisclosure';
@@ -116,7 +116,7 @@ export const BoardCardShell = memo(function BoardCardShell({
           />
         </div>
       </div>
-      <Link
+      <TaskLink
         to={`/tasks/${task.id}`}
         aria-haspopup={onPreview ? 'dialog' : undefined}
         onClick={(event) => {
@@ -128,7 +128,7 @@ export const BoardCardShell = memo(function BoardCardShell({
       >
         {done && <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-positive" aria-hidden />}
         <span className="line-clamp-2 wrap-anywhere" title={task.title}>{task.title}</span>
-      </Link>
+      </TaskLink>
       {task.blocked && (
         <div className="flex flex-wrap items-center gap-1.5">
           <ReadinessBadge blocked={task.blocked} ready={task.ready} />

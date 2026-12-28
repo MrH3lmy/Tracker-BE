@@ -1,3 +1,4 @@
+import { TaskLink } from '../components/tasks/TaskLink';
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isQueryError } from '../apiClient';
@@ -53,7 +54,7 @@ function TaskRow({ task, onUnassign, busy }: { task: TaskRecord; onUnassign: (ta
     <li>
       <Card className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-3">
-          <Link to={`/tasks/${task.id}`} className="min-w-0 truncate text-sm font-medium text-fg hover:underline">{task.title}</Link>
+          <TaskLink to={`/tasks/${task.id}`} className="min-w-0 truncate text-sm font-medium text-fg hover:underline">{task.title}</TaskLink>
           <div className="flex shrink-0 items-center gap-2">
             <Badge variant={taskStatusVariant(task.status)}>{formatValue(task.status)}</Badge>
             <ReadinessBadge blocked={task.blocked} ready={task.ready} showReady />

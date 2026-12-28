@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { isQueryError } from '../apiClient';
 import { QueryState } from '../components/QueryState';
 import { SectionTabs } from '../components/SectionTabs';
-import { CALENDAR_VIEW_TABS } from '../router/routes';
+import { useCalendarView } from '../hooks/useCalendarView';
 import { WeekTimeline, type WeekDay, type WeekEntry } from '../components/calendar/WeekTimeline';
 import { addDaysToDateOnlyKey, formatDateOnly, todayDateOnlyKey } from '../lib/dateOnly';
 import { SCHEDULE_PRIORITY_VALUES, type SchedulePriority } from '../components/scheduler/schedulerTypes';
@@ -36,7 +36,8 @@ const asSchedulePriority = (value?: string): SchedulePriority | undefined =>
   (SCHEDULE_PRIORITY_VALUES as readonly string[]).includes(value ?? '') ? (value as SchedulePriority) : undefined;
 
 export function CalendarWeekPage() {
-  const [weekStart, setWeekStart] = useState(() => startOfWeek(todayDateOnlyKey()));
+  const { date, setDate, tabs } = useCalendarView();
+  const weekStart = startOfWeek(date);
   const { showUndo } = useUndoToast();
   const query = useSchedulerWeekQuery(weekStart);
   const { scheduleTask, scheduleHabit } = useSchedulerMutations();
@@ -87,16 +88,16 @@ export function CalendarWeekPage() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <SectionTabs items={CALENDAR_VIEW_TABS} ariaLabel="Calendar view" />
+        <SectionTabs items={tabs} ariaLabel="Calendar view" />
       </div>
       <PageHeader
         title="Week"
         description={`${formatDateOnly(weekStart)} - ${formatDateOnly(weekEnd)}`}
         actions={
           <div className="flex items-center gap-2">
-            <Button size="sm" onClick={() => setWeekStart((current) => addDaysToDateOnlyKey(current, -7))}>Previous</Button>
-            <Button size="sm" onClick={() => setWeekStart(startOfWeek(todayDateOnlyKey()))}>Today</Button>
-            <Button size="sm" onClick={() => setWeekStart((current) => addDaysToDateOnlyKey(current, 7))}>Next</Button>
+            <Button size="sm" onClick={() => setDate(addDaysToDateOnlyKey(date, -7))}>Previous</Button>
+            <Button size="sm" onClick={() => setDate(todayDateOnlyKey())}>Today</Button>
+            <Button size="sm" onClick={() => setDate(addDaysToDateOnlyKey(date, 7))}>Next</Button>
           </div>
         }
         className="mb-0"

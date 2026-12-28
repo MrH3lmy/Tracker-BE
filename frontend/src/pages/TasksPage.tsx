@@ -139,7 +139,8 @@ const matchesProject = (task: TaskRecord, projectFilter: FilterValue) => {
  */
 export function TasksPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [scope, setScope] = useState<TaskScope>('active');
+  const requestedScope = searchParams.get('scope');
+  const scope: TaskScope = requestedScope === 'archive' || requestedScope === 'done' ? requestedScope : 'active';
   const [createOpen, setCreateOpen] = useState(false);
   const [createProjectId, setCreateProjectId] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -197,9 +198,9 @@ export function TasksPage() {
   }, [setSearchParams]);
 
   const changeScope = useCallback((next: TaskScope) => {
-    setScope(next);
     setSearchParams((previous) => {
       const params = new URLSearchParams(previous);
+      updateParam(params, 'scope', next, 'active');
       ACTION_ONLY_PARAM_KEYS.forEach((key) => params.delete(key));
       return params;
     }, { replace: true });

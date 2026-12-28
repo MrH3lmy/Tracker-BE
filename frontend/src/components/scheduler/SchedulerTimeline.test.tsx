@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { SchedulerTimeline } from './SchedulerTimeline';
@@ -38,6 +39,7 @@ describe('SchedulerTimeline', () => {
         onUnscheduleTask={noop}
         onUnscheduleHabit={noop}
       />,
+      { wrapper: MemoryRouter },
     );
 
     // The event card itself (identified by its full start/end aria-label) must not render inside the timeline grid.
@@ -61,10 +63,12 @@ describe('SchedulerTimeline', () => {
         onUnscheduleTask={noop}
         onUnscheduleHabit={noop}
       />,
+      { wrapper: MemoryRouter },
     );
 
     const article = screen.getByLabelText('Standup, 06:00 to 07:00');
     // Visible start is 05:00 (300 minutes); event starts at 06:00 (360 minutes) => top = 60 * (64/60) = 64px.
+    expect(screen.getByRole('link', { name: 'Standup' })).toHaveAttribute('href', '/tasks/2');
     expect(article.style.top).toBe('64px');
   });
 
@@ -80,6 +84,7 @@ describe('SchedulerTimeline', () => {
         onUnscheduleTask={noop}
         onUnscheduleHabit={noop}
       />,
+      { wrapper: MemoryRouter },
     );
 
     const article = screen.getByLabelText('Boundary task, 04:30 to 05:30');

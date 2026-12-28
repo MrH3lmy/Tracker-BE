@@ -1,6 +1,7 @@
+import { TaskLink } from '../tasks/TaskLink';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useBeforeUnload, useBlocker } from 'react-router-dom';
+import { useBeforeUnload, useBlocker } from 'react-router-dom';
 import { apiJson } from '../../apiClient';
 import { useTaskMutations } from '../../hooks/useApiQueries';
 import { formatDateOnly } from '../../lib/dateOnly';
@@ -87,9 +88,9 @@ function DraftGuard({ dirty, title, saving, releasingRef, closing, onKeep, onClo
 function TaskLinks({ ids }: { ids?: number[] }) {
   if (!ids?.length) return <span className="text-fg-subtle">None</span>;
   return ids.map((id) => (
-    <Link key={id} to={`/tasks/${id}`} className="inline-flex min-h-7 items-center rounded-md bg-inset px-2 text-brand hover:underline">
+    <TaskLink key={id} to={`/tasks/${id}`} className="inline-flex min-h-7 items-center rounded-md bg-inset px-2 text-brand hover:underline">
       #{id}
-    </Link>
+    </TaskLink>
   ));
 }
 
@@ -260,9 +261,9 @@ export function BoardTaskPanel({ task, projectName, onClose, onSaved }: BoardTas
           </>
         ) : (
           <>
-            <Link to={`/tasks/${task.id}`} className="mr-auto inline-flex min-h-9 items-center gap-1 rounded-md text-sm font-medium text-brand hover:underline">
+            <TaskLink to={`/tasks/${task.id}`} className="mr-auto inline-flex min-h-9 items-center gap-1 rounded-md text-sm font-medium text-brand hover:underline">
               Open full task <CornerUpRight className="size-4" aria-hidden />
-            </Link>
+            </TaskLink>
             <Button
               variant="primary"
               disabled={!detail.isSuccess || detail.isFetching}

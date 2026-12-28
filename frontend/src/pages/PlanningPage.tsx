@@ -1,5 +1,6 @@
-import { useState, type ComponentType, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import type { ComponentType, ReactNode } from 'react';
+import { TaskLink } from '../components/tasks/TaskLink';
+import { useOpenTask } from '../hooks/useTaskNavigation';
 import { isQueryError } from '../apiClient';
 import { QueryState } from '../components/QueryState';
 import { usePlanningProjectBoardQuery, usePlanningRecommendationsQuery, usePlanningTodayQuery, usePlanningWeeklyQuery, useSettingsQuery } from '../hooks/useApiQueries';
@@ -8,7 +9,7 @@ import { Calendar, CheckCircle2, ChevronRight, Eye, Flag, RefreshCw, Sparkles, T
 import { formatEnumLabel } from '../lib/enumLabels';
 import { formatDateOnly, formatDateOnlyShort } from '../lib/dateOnly';
 import { SectionTabs } from '../components/SectionTabs';
-import { CALENDAR_VIEW_TABS } from '../router/routes';
+import { useCalendarView } from '../hooks/useCalendarView';
 
 interface TaskPreview {
   id?: number | string;
@@ -21,6 +22,12 @@ interface TaskPreview {
   priorityReason?: string | null;
   important?: boolean;
   effort?: string;
+}
+
+function PlanningTaskTitle({ task }: { task?: TaskPreview }) {
+  const title = normalizeUiText(task?.title, 'Untitled task');
+  if (!task?.id) return title;
+  return <TaskLink to={'/tasks/' + task.id} className="hover:text-brand hover:underline">{title}</TaskLink>;
 }
 
 interface PlannerRisk {
@@ -175,7 +182,6 @@ function TaskSuggestionCard({ recommendation }: { recommendation: Recommendation
   const confidence = typeof recommendation.confidence === 'number' ? Math.round(recommendation.confidence * 100) : undefined;
   const tags = recommendationChips(recommendation);
   const summary = suggestionSummary(recommendation);
-  const taskTitle = normalizeUiText(task?.title, 'Untitled task');
 
   return (
     <article className="flex flex-col gap-4 rounded-xl border border-line bg-inset/30 p-5">
@@ -184,7 +190,7 @@ function TaskSuggestionCard({ recommendation }: { recommendation: Recommendation
         {recommendation.recommendedAction && <Badge variant="positive">{formatBadgeLabel(recommendation.recommendedAction)}</Badge>}
       </div>
       <div>
-        <h4 className="text-base font-semibold text-fg">{taskTitle}</h4>
+        <h4 className="text-base font-semibold text-fg"><PlanningTaskTitle task={task} /></h4>
         <p className="mt-1 text-sm text-fg-muted">{summary}</p>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Top recommendation metadata">
@@ -216,7 +222,7 @@ function TaskSuggestionCard({ recommendation }: { recommendation: Recommendation
 }
 
 function SecondarySuggestionCard({ recommendation, fallbackRank }: { recommendation: RecommendationPreview; fallbackRank: number }) {
-  const navigate = useNavigate();
+  const openTask = useOpenTask();
   const task = recommendation.task;
   const summary = 'Due today and ready for action.';
   const taskTitle = normalizeUiText(task?.title, 'Untitled task');
@@ -241,7 +247,7 @@ function SecondarySuggestionCard({ recommendation, fallbackRank }: { recommendat
         size="sm"
         className="self-start"
         disabled={task?.id === undefined}
-        onClick={() => task?.id !== undefined && navigate(`/tasks/${task.id}`)}
+        onClick={() => task?.id !== undefined && openTask(task.id)}
       >
         <Eye className="h-4 w-4" aria-hidden />
         View details
@@ -283,7 +289,7 @@ function TaskList({ tasks, emptyMessage }: { tasks: TaskPreview[]; emptyMessage:
       {tasks.map((task, index) => (
         <article key={taskKey(task, index)} className="flex flex-col gap-2 rounded-lg border border-line bg-card p-3">
           <div>
-            <h4 className="text-sm font-medium text-fg">{normalizeUiText(task.title, 'Untitled task')}</h4>
+            <h4 className="text-sm font-medium text-fg"><PlanningTaskTitle task={task} /></h4>
             {task.description && <p className="mt-0.5 text-sm text-fg-muted">{normalizeUiText(task.description)}</p>}
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -453,7 +459,7 @@ function ProjectBoardView({ data }: { data: unknown }) {
                     return (
                       <article key={task.id ?? `${normalizeUiText(task.title, 'task')}-${taskIndex}`} className="flex flex-col gap-2 rounded-lg border border-line bg-inset/30 p-3">
                         <div className="flex items-start justify-between gap-2">
-                          <h4 className="min-w-0 text-sm font-medium text-fg">{normalizeUiText(task.title, 'Untitled task')}</h4>
+                          <h4 className="min-w-0 text-sm font-medium text-fg"><PlanningTaskTitle task={task} /></h4>
                           <Badge variant={riskBadgeVariant(task.risk?.level)}>{task.risk?.level ?? 'LOW'}</Badge>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
@@ -484,7 +490,7 @@ function ProjectBoardView({ data }: { data: unknown }) {
 }
 
 export function PlanningPage() {
-  const [selected, setSelected] = useState<'board' | 'today' | 'weekly'>('board');
+  const { tab: selected, setTab: setSelected, tabs } = useCalendarView();
   const board = usePlanningProjectBoardQuery(selected === 'board');
   const today = usePlanningTodayQuery(selected === 'today');
   const weekly = usePlanningWeeklyQuery(selected === 'weekly');
@@ -496,7 +502,7 @@ export function PlanningPage() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <SectionTabs items={CALENDAR_VIEW_TABS} ariaLabel="Calendar view" />
+        <SectionTabs items={tabs} ariaLabel="Calendar view" />
       </div>
       <PageHeader
         title="Auto-plan"
