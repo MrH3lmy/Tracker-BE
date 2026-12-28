@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
+import { AuthContext, useAuth } from '../authContext';
 import { BoardPlanning } from '../components/sprints/BoardPlanning';
+import { SprintTasks } from '../components/sprints/SprintTasks';
 import { sprintSummary } from '../components/sprints/sprintSummary';
 import type { Sprint } from '../components/sprints/useSprints';
 import type { TaskRecord } from '../components/tasks/taskTypes';
@@ -175,4 +177,109 @@ it('switches board modes and closes the filtered backlog before previewing a tas
   expect(onPreview).toHaveBeenCalledWith(1);
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(readTasks).not.toHaveBeenCalled();
+});
+
+it('restores the drawer controls after opening a card and keeps the board filters independent', async () => {
+  const onPreview = vi.fn();
+  const records = tasks.map(task => ({ ...task, important: task.id === 2 }));
+  const { user } = setup(
+    <BoardPlanning tasks={records} sprintId={1} onPreview={onPreview} onSprintChange={vi.fn()} />,
+  );
+  const trigger = screen.getByRole('button', { name: 'Backlog' });
+  await waitFor(() => expect(trigger).toBeEnabled());
+  await user.click(trigger);
+  await user.click(screen.getByRole('tab', { name: /Sprint tasks/ }));
+  await user.type(screen.getByLabelText('Search planning tasks'), '#2');
+  await user.selectOptions(screen.getByLabelText('Filter planning tasks'), 'important');
+  await user.selectOptions(screen.getByLabelText('Sort planning tasks'), 'due');
+  await user.click(screen.getByRole('button', { name: 'Current work' }));
+  expect(onPreview).toHaveBeenCalledWith(2);
+  await user.click(trigger);
+  expect(screen.getByRole('tab', { name: /Sprint tasks/ })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByLabelText('Search planning tasks')).toHaveValue('#2');
+  expect(screen.getByLabelText('Filter planning tasks')).toHaveValue('important');
+  expect(screen.getByLabelText('Sort planning tasks')).toHaveValue('due');
+  expect(screen.queryByText('Finished work')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Reset planning view' }));
+  expect(screen.getByRole('tab', { name: /Backlog/ })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByLabelText('Search planning tasks')).toHaveValue('');
+  expect(screen.getByLabelText('Filter planning tasks')).toHaveValue('');
+  expect(screen.getByLabelText('Sort planning tasks')).toHaveValue('priority');
+});
+
+it('keeps each sprint’s choice of planning list and its own search', async () => {
+  const { user } = setup(<SprintPage view="sprints" />);
+  const select = await screen.findByLabelText('Select sprint');
+  await user.selectOptions(select, '1');
+  await user.click(screen.getByRole('tab', { name: /Backlog/ }));
+  await user.type(screen.getByLabelText('Search planning tasks'), 'launch');
+  await user.selectOptions(select, '2');
+  expect(screen.getByRole('tab', { name: /Sprint tasks/ })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByLabelText('Search planning tasks')).toHaveValue('');
+  await user.selectOptions(select, '1');
+  expect(screen.getByLabelText('Search planning tasks')).toHaveValue('launch');
+  expect(screen.getByRole('link', { name: 'Back from launch' })).toBeVisible();
+});
+
+function StoredBacklog({ owner }: { owner: number }) {
+  const auth = useAuth();
+  const { search } = useLocation();
+  return (
+    <AuthContext.Provider value={{ ...auth, isAuthenticated: true, isLoading: false,
+      user: { id: owner, tier: 'FREE', role: 'USER', email: 'demo@example.com' } }}>
+      <Link to="/tasks/board?board=1&q=web">First board</Link>
+      <Link to="/tasks/board?board=2&q=api">Second board</Link>
+      <output data-testid="board-query">{search}</output>
+      <SprintTasks tasks={tasks} sprints={[active]} onPreview={vi.fn()} />
+    </AuthContext.Provider>
+  );
+}
+
+it('restores only this account and board after a reload, leaving the board search untouched', async () => {
+  const mount = (owner: number) => render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/tasks/board?board=1&q=web']}><StoredBacklog owner={owner} /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  const search = () => screen.getByLabelText('Search planning tasks');
+  sessionStorage.clear();
+  try {
+    const first = mount(7);
+    await user.type(search(), 'launch');
+    expect(screen.getByTestId('board-query')).toHaveTextContent('?board=1&q=web');
+    await user.click(screen.getByText('Second board'));
+    expect(search()).toHaveValue('');
+    await user.click(screen.getByText('First board'));
+    expect(search()).toHaveValue('launch');
+    first.unmount();
+    const other = mount(8);
+    expect(search()).toHaveValue('');
+    other.unmount();
+    const reopened = mount(7);
+    expect(search()).toHaveValue('launch');
+    reopened.unmount();
+    for (const key of Object.keys(sessionStorage)) sessionStorage.setItem(key, '{broken');
+    mount(7);
+    expect(search()).toHaveValue('');
+  } finally {
+    sessionStorage.clear();
+  }
+});
+
+it('returns to the same page after preview, then starts a new search on the first page', async () => {
+  const records = Array.from({ length: 23 }, (_, index) => ({ id: 501 + index, title: 'Review ' + (index + 1) }));
+  const { user } = setup(
+    <BoardPlanning tasks={records} sprintId={null} onPreview={vi.fn()} onSprintChange={vi.fn()} />,
+  );
+  const button = screen.getByRole('button', { name: 'Backlog' });
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await user.click(screen.getByRole('button', { name: 'Review 21' }));
+  await user.click(button);
+  expect(screen.getByRole('button', { name: 'Review 21' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Review 1' })).toBeNull();
+  await user.type(screen.getByLabelText('Search planning tasks'), 'Review');
+  expect(screen.getByRole('button', { name: 'Review 1' })).toBeInTheDocument();
 });

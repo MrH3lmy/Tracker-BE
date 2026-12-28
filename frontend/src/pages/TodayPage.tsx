@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { useOpenTask } from '../hooks/useTaskNavigation';
 import { isQueryError } from '../apiClient';
 import { useAuth } from '../authContext';
 import { useHabitMutations, useHomeTodayQuery, useTodayTasksQuery, useWeeklyReviewsQuery } from '../hooks/useApiQueries';
@@ -155,11 +156,11 @@ function StatTile({ icon: Icon, label, value, tone }: { icon: typeof Calendar; l
 }
 
 function TaskRow({ task }: { task: TaskPreview }) {
-  const navigate = useNavigate();
+  const openTask = useOpenTask();
   return (
     <button
       type="button"
-      onClick={() => task.id !== undefined && navigate(`/tasks/${task.id}`)}
+      onClick={() => task.id !== undefined && openTask(task.id)}
       className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-inset/30 px-3.5 py-2.5 text-left transition-colors duration-(--duration-fast) hover:bg-inset"
     >
       <span className="min-w-0 truncate text-sm font-medium text-fg">{task.title ?? 'Untitled task'}</span>
@@ -213,7 +214,7 @@ function TimelineCard({ entries }: { entries: ScheduledEntryPreview[] }) {
 }
 
 function RecommendationsCard({ recommendations }: { recommendations: RecommendationPreview[] }) {
-  const navigate = useNavigate();
+  const openTask = useOpenTask();
   return (
     <Card aria-labelledby="today-recommendations-title">
       <CardHeader
@@ -233,7 +234,7 @@ function RecommendationsCard({ recommendations }: { recommendations: Recommendat
             <button
               key={recommendation.task?.id ?? index}
               type="button"
-              onClick={() => recommendation.task?.id !== undefined && navigate(`/tasks/${recommendation.task.id}`)}
+              onClick={() => recommendation.task?.id !== undefined && openTask(recommendation.task.id)}
               className="flex w-full items-center gap-3 rounded-lg border border-line bg-inset/30 px-3.5 py-2.5 text-left transition-colors duration-(--duration-fast) hover:bg-inset"
             >
               <span className="text-sm font-semibold text-fg-subtle tabular-nums">#{recommendation.rank ?? index + 1}</span>

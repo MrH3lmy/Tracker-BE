@@ -1,5 +1,6 @@
+import { TaskLink } from '../components/tasks/TaskLink';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   DndContext,
   DragOverlay,
@@ -494,13 +495,13 @@ export function BoardPage() {
           {unmatched.length > 0 && (
             <details className="mx-4 mb-2 max-h-28 shrink-0 overflow-auto text-sm">
               <summary>Unassigned column ({unmatched.length})</summary>
-              {unmatched.map((task) => <Link className="block text-brand" key={task.id} to={`/tasks/${task.id}`}>{task.title}</Link>)}
+              {unmatched.map((task) => <TaskLink className="block text-brand" key={task.id} to={`/tasks/${task.id}`}>{task.title}</TaskLink>)}
             </details>
           )}
           {notice && (
             <div className="mx-4 mb-2 flex flex-wrap items-center gap-2 text-sm" role="alert">
               {notice.text}
-              <Link className="font-medium text-brand underline" to={`/tasks/${notice.taskId}`}>Find task</Link>
+              <TaskLink className="font-medium text-brand underline" to={`/tasks/${notice.taskId}`}>Find task</TaskLink>
               <Button size="sm" variant="ghost" onClick={() => setNotice(null)}>Dismiss</Button>
             </div>
           )}

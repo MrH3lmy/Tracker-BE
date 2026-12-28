@@ -1,3 +1,4 @@
+import { useTaskOrigin } from '../hooks/useTaskNavigation';
 import { useAuth } from '../authContext';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -70,6 +71,7 @@ function RecentItemRow({ item, onSelect }: { item: RecentItem; onSelect: () => v
 
 export function SearchPage() {
   const navigate = useNavigate();
+  const origin = useTaskOrigin();
   const ownerId = useAuth().user?.id;
   const [searchParams, setSearchParams] = useSearchParams();
   const rawQuery = searchParams.get('q') ?? '';
@@ -100,7 +102,7 @@ export function SearchPage() {
 
   const goToResult = (result: SearchResultRecord) => {
     recordRecentItem({ type: result.type, id: result.id, title: result.title, url: result.url }, ownerId);
-    navigate(result.url);
+    navigate(result.url, result.type === 'TASK' ? { state: origin } : undefined);
   };
 
   const { activeIndex, setActiveIndex, onKeyDown } = useRovingSelection(results, (result) => `${result.type}-${result.id}`, goToResult);

@@ -1,5 +1,5 @@
+import { TaskLink } from '../components/tasks/TaskLink';
 import type { ComponentType } from 'react';
-import { Link } from 'react-router-dom';
 import { isQueryError } from '../apiClient';
 import { QueryState } from '../components/QueryState';
 import { useMatrixQuery } from '../hooks/useApiQueries';
@@ -101,14 +101,14 @@ function MatrixTaskRow({ task }: { task: MatrixTask }) {
         {/* The matrix previously rendered inert cards; a task here is now the same
             navigable object it is on every other surface. */}
         {hasId ? (
-          <Link
+          <TaskLink
             to={`/tasks/${task.id}`}
             className="min-w-0 flex-1 rounded-xs text-sm font-medium text-fg hover:underline"
           >
             <span className="line-clamp-2 break-words" title={title}>
               {title}
             </span>
-          </Link>
+          </TaskLink>
         ) : (
           <span className="min-w-0 flex-1 text-sm font-medium text-fg">{title}</span>
         )}

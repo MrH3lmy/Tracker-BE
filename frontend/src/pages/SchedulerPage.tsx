@@ -9,21 +9,8 @@ import { useHabitMutations, useSchedulerDayQuery, useSchedulerMutations, useTask
 import { Button, Card, PageHeader, SegmentedControl } from '../components/ui';
 import { useUndoToast } from '../undoToastContext';
 import { SectionTabs } from '../components/SectionTabs';
-import { CALENDAR_VIEW_TABS } from '../router/routes';
-
-const toIsoDate = (date: Date) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
-
-const shiftDate = (isoDate: string, days: number) => {
-  const [year, month, day] = isoDate.split('-').map(Number);
-  const date = new Date(year, month - 1, day);
-  date.setDate(date.getDate() + days);
-  return toIsoDate(date);
-};
+import { useCalendarView } from '../hooks/useCalendarView';
+import { addDaysToDateOnlyKey, todayDateOnlyKey } from '../lib/dateOnly';
 
 const formatDayLabel = (isoDate: string) => {
   const [year, month, day] = isoDate.split('-').map(Number);
@@ -45,8 +32,7 @@ const autoScheduleSummary = (result: AutoScheduleResultRecord) => {
 };
 
 export function SchedulerPage() {
-  const [date, setDate] = useState(() => toIsoDate(new Date()));
-  const [focus, setFocus] = useState<Focus>('all');
+  const { date, setDate, focus, setFocus, tabs } = useCalendarView();
   const [autoScheduleMessage, setAutoScheduleMessage] = useState<string | null>(null);
 
   const dayQuery = useSchedulerDayQuery(date);
@@ -93,7 +79,7 @@ export function SchedulerPage() {
 
   const runAutoSchedule = () => {
     setAutoScheduleMessage(null);
-    autoSchedule.mutate({ startDate: date, endDate: shiftDate(date, 6), scope: 'ALL' }, {
+    autoSchedule.mutate({ startDate: date, endDate: addDaysToDateOnlyKey(date, 6), scope: 'ALL' }, {
       onSuccess: (result) => {
         if (result.ok && result.data) setAutoScheduleMessage(autoScheduleSummary(result.data as AutoScheduleResultRecord));
       },
@@ -103,7 +89,7 @@ export function SchedulerPage() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <SectionTabs items={CALENDAR_VIEW_TABS} ariaLabel="Calendar view" />
+        <SectionTabs items={tabs} ariaLabel="Calendar view" />
       </div>
       <PageHeader
         title="Day"
@@ -122,9 +108,9 @@ export function SchedulerPage() {
       {autoScheduleMessage && <p className="text-sm text-fg-muted" role="status">{autoScheduleMessage}</p>}
 
       <div className="flex items-center gap-2">
-        <Button size="sm" onClick={() => setDate((current) => shiftDate(current, -1))} disabled={busy}>Previous day</Button>
-        <Button size="sm" onClick={() => setDate(toIsoDate(new Date()))} disabled={busy}>Today</Button>
-        <Button size="sm" onClick={() => setDate((current) => shiftDate(current, 1))} disabled={busy}>Next day</Button>
+        <Button size="sm" onClick={() => setDate(addDaysToDateOnlyKey(date, -1))} disabled={busy}>Previous day</Button>
+        <Button size="sm" onClick={() => setDate(todayDateOnlyKey())} disabled={busy}>Today</Button>
+        <Button size="sm" onClick={() => setDate(addDaysToDateOnlyKey(date, 1))} disabled={busy}>Next day</Button>
         <span className="text-sm font-medium text-fg">{formatDayLabel(date)}</span>
       </div>
 
@@ -149,6 +135,7 @@ export function SchedulerPage() {
           <Card className="flex flex-col gap-3">
             <h3 className="text-sm font-semibold text-fg">Unscheduled</h3>
             <UnscheduledEntryList
+              key={date}
               tasks={day.unscheduledTasks}
               habits={day.unscheduledHabits}
               focus={focus}

@@ -1,5 +1,5 @@
+import { TaskLink } from '../components/tasks/TaskLink';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { isQueryError } from '../apiClient';
 import { FocusAnalyticsPanel } from '../components/focus/FocusAnalyticsPanel';
 import { PagedList } from '../components/sprints/PagedList';
@@ -71,8 +71,8 @@ export function FocusPage() {
           <PagedList rows={finished} label="Session history">
             {(row) => <li key={row.id} className="flex items-center justify-between gap-2 px-4 py-3 text-sm">
               <div className="min-w-0">
-                {row.taskId ? <Link className="font-medium wrap-anywhere text-brand hover:underline"
-                  to={'/tasks/' + row.taskId}>{row.taskTitle ?? 'Task #' + row.taskId}</Link> : 'Independent session'}
+                {row.taskId ? <TaskLink className="font-medium wrap-anywhere text-brand hover:underline"
+                  to={'/tasks/' + row.taskId}>{row.taskTitle ?? 'Task #' + row.taskId}</TaskLink> : 'Independent session'}
                 <p className="mt-1 text-xs text-fg-muted">{new Date(row.startedAt).toLocaleString()} · {formatEnumLabel(row.status)}</p>
               </div>
               <span className="shrink-0 font-medium tabular-nums">{row.actualMinutes ?? row.elapsedMinutes} min</span>

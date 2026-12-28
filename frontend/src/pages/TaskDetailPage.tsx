@@ -1,5 +1,7 @@
+import { TaskLink } from '../components/tasks/TaskLink';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
+import { useTaskReturn } from '../hooks/useTaskNavigation';
 import { isQueryError } from '../apiClient';
 import { useAnnouncement } from '../announcementContext';
 import { QueryState } from '../components/QueryState';
@@ -75,7 +77,7 @@ function ReadinessPanel({ task, children }: { task: TaskRecord; children?: React
 export function TaskDetailPage() {
   const { id } = useParams<{ id: string }>();
   const taskId = Number(id);
-  const navigate = useNavigate();
+  const back = useTaskReturn();
   const { announce } = useAnnouncement();
   const [dependenciesOpen, setDependenciesOpen] = useState(false);
   const [dependencyTaskId, setDependencyTaskId] = useState('');
@@ -152,11 +154,16 @@ export function TaskDetailPage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-5 sm:px-6" aria-busy={busy}>
       <Link
-        to="/tasks"
+        to={back.to}
+        onClick={event => {
+          if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+          event.preventDefault();
+          back.goBack();
+        }
         className="inline-flex min-h-8 w-fit items-center gap-1 rounded-md text-sm font-medium text-fg-muted transition-colors duration-(--duration-fast) hover:text-fg"
       >
         <ChevronLeft className="h-4 w-4" aria-hidden />
-        All tasks
+        {back.label}
       </Link>
 
       <QueryState
@@ -235,9 +242,9 @@ export function TaskDetailPage() {
                   {task.dependencyIds?.length ? (
                     task.dependencyIds.map((depId) => (
                       <span key={depId} className="inline-flex items-center gap-0.5 rounded-md border border-line bg-inset pl-2">
-                        <Link to={`/tasks/${depId}`} className="py-1 text-sm text-fg hover:underline">
+                        <TaskLink to={`/tasks/${depId}`} className="py-1 text-sm text-fg hover:underline">
                           #{depId}
-                        </Link>
+                        </TaskLink>
                         <button
                           type="button"
                           onClick={() =>
@@ -271,13 +278,13 @@ export function TaskDetailPage() {
                 <dd className="mt-1 flex flex-wrap gap-1.5">
                   {task.blockingTaskIds?.length ? (
                     task.blockingTaskIds.map((depId) => (
-                      <Link
+                      <TaskLink
                         key={depId}
                         to={`/tasks/${depId}`}
                         className="rounded-md border border-line bg-inset px-2 py-1 text-sm text-fg hover:underline"
                       >
                         #{depId}
-                      </Link>
+                      </TaskLink>
                     ))
                   ) : (
                     <span className="text-fg-subtle">Nothing</span>
@@ -307,7 +314,7 @@ export function TaskDetailPage() {
                 onProjectIdChange={setEditProjectId}
                 busy={busy}
                 isSubmitting={updateTask.isPending}
-                onCancel={() => navigate('/tasks')}
+                onCancel={back.goBack}
                 onSubmit={handleSubmit}
                 onInvalidTitle={() => {}}
               />

@@ -4,19 +4,22 @@ import { Button } from '../ui';
 interface Props<T> {
   rows: T[];
   label: string;
+  page?: number;
+  onPageChange?: (page: number) => void;
   children: (row: T) => ReactNode;
 }
 
 const PAGE_SIZE = 20;
 
-export function PagedList<T>({ rows, label, children }: Props<T>) {
+export function PagedList<T>({ rows, label, children, page: controlledPage, onPageChange }: Props<T>) {
   const [requested, setRequested] = useState(0);
   const list = useRef<HTMLUListElement>(null);
   const last = Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1);
-  const page = Math.min(requested, last);
+  const page = Math.min(controlledPage ?? requested, last);
   const start = page * PAGE_SIZE;
   const changePage = (index: number) => {
-    setRequested(index);
+    if (onPageChange) onPageChange(index);
+    else setRequested(index);
     window.requestAnimationFrame(() => {
       list.current?.focus({ preventScroll: true });
       list.current?.scrollIntoView?.({ block: 'start' });

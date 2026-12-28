@@ -1,3 +1,4 @@
+import { TaskLink } from './TaskLink';
 import { memo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { isTaskStatus, TASK_STATUS_VALUES } from '../../validation/taskStatus';
@@ -92,7 +93,7 @@ function TaskRowImpl({ task, depth, projectName, children, busy, onComplete, onS
 
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <Link
+            <TaskLink
               to={`/tasks/${task.id}`}
               className={cn(
                 'line-clamp-2 min-w-0 rounded-sm text-sm font-medium wrap-anywhere text-fg hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40',
@@ -100,7 +101,7 @@ function TaskRowImpl({ task, depth, projectName, children, busy, onComplete, onS
               )}
             >
               {task.title}
-            </Link>
+            </TaskLink>
             {!isDone && <TaskStateChip state={workState} />}
             {overdue && <Badge variant="critical">Overdue</Badge>}
             {task.important && <Badge variant="caution">Important</Badge>}
@@ -185,7 +186,7 @@ function TaskRowImpl({ task, depth, projectName, children, busy, onComplete, onS
           </MenuTrigger>
           <MenuContent aria-label={`Actions for ${task.title}`}>
             <MenuItem asChild>
-              <Link to={`/tasks/${task.id}`}>Open details</Link>
+              <TaskLink to={`/tasks/${task.id}`}>Open details</TaskLink>
             </MenuItem>
             <MenuItem onSelect={() => onStartSubtask(task)} disabled={busy}>Add subtask</MenuItem>
             {onStartFocusSession && !isDone && (

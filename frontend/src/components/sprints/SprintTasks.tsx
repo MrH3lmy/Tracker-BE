@@ -1,11 +1,14 @@
+import { TaskLink } from '../tasks/TaskLink';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useAuth } from '../../authContext';
+import { useBacklogView } from './useBacklogView';
 import { formatDateOnlyShort } from '../../lib/dateOnly';
 import { formatEnumLabel } from '../../lib/enumLabels';
 import { taskStatusVariant } from '../tasks/taskStyleUtils';
 import type { TaskRecord } from '../tasks/taskTypes';
 import { formatMinutes, isOverdue, taskMatchesSearch } from '../tasks/taskUtils';
-import { Badge, cn, EmptyState, Input, SegmentedControl, Select } from '../ui';
+import { Badge, Button, cn, EmptyState, Input, SegmentedControl, Select } from '../ui';
 import { CalendarDays, ChevronDown, Clock, Flag, ListChecks, Search, Target } from '../ui/icons';
 import { PagedList } from './PagedList';
 import { useSprintChange, type Sprint } from './useSprints';
@@ -50,11 +53,23 @@ export function SprintPicker({ label, sprints, value, disabled, onChange, allowB
   );
 }
 
-export function SprintTasks({ tasks, sprints, sprint, onPreview, showAssigned }: Props) {
-  const [tab, setTab] = useState<'backlog' | 'assigned'>(showAssigned ? 'assigned' : 'backlog');
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('');
-  const [sort, setSort] = useState('priority');
+export function SprintTasks(props: Props) {
+  const { user } = useAuth();
+  const [params] = useSearchParams();
+  const board = params.get('board');
+  const source = props.onPreview ? 'drawer' : props.showAssigned ? 'planner' : 'backlog';
+  const boardId = props.onPreview && board && /^[1-9]\d{0,15}$/.test(board) ? board : null;
+  const scope = JSON.stringify(['tracker.backlog.v1', user?.id ?? null, source, boardId, props.sprint?.id ?? null]);
+  // Remount before reading or writing another account, board or sprint's settings.
+  return <ScopedTasks key={scope} {...props} scope={scope} authenticated={user != null} />;
+}
+
+function ScopedTasks({ tasks, sprints, sprint, onPreview, showAssigned, scope, authenticated }: Props & {
+  scope: string;
+  authenticated: boolean;
+}) {
+  const { view, update, changed, reset } = useBacklogView(scope, authenticated, Boolean(showAssigned));
+  const { tab, search, filter, sort } = view;
   const [notice, setNotice] = useState('');
   const change = useSprintChange();
   const openSprints = useMemo(() => sprints.filter((item) => item.state !== 'CLOSED'), [sprints]);
@@ -104,10 +119,10 @@ export function SprintTasks({ tasks, sprints, sprint, onPreview, showAssigned }:
 
   return (
     <section aria-label="Task assignments" className="@container flex min-w-0 flex-col gap-3 [&>ul]:rounded-xl [&>ul]:shadow-xs">
-      <SegmentedControl
+      <SegmentedControl<typeof tab>
         aria-label="Planning list"
         value={tab}
-        onValueChange={setTab}
+        onValueChange={tab => update({ tab })}
         className="w-full self-start border border-line bg-inset sm:max-w-sm [&>button]:px-1.5 [&>button]:text-[13px] [&>button[aria-selected=true]]:text-brand"
         options={[
           { value: 'backlog', label: `Backlog (${backlog.length})` },
@@ -117,20 +132,23 @@ export function SprintTasks({ tasks, sprints, sprint, onPreview, showAssigned }:
       <div className="grid grid-cols-2 gap-2 @xl:grid-cols-[minmax(0,1fr)_9rem_9rem] [&_input]:rounded-lg [&_input]:border-line [&_select]:rounded-lg [&_select]:border-line">
         <div className="relative col-span-2 @xl:col-span-1">
           <Search aria-hidden className="absolute top-2.5 left-3 h-4 w-4 text-fg-subtle" />
-          <Input type="search" aria-label="Search planning tasks" className="pl-9" placeholder="Search tasks or #ID" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input type="search" aria-label="Search planning tasks" className="pl-9" placeholder="Search tasks or #ID" value={search} onChange={(e) => update({ search: e.target.value })} />
         </div>
-        <Select aria-label="Filter planning tasks" value={filter} onChange={(e) => setFilter(e.target.value)}>
+        <Select aria-label="Filter planning tasks" value={filter} onChange={(e) => update({ filter: e.target.value })}>
           <option value="">All tasks</option>
           <option value="important">Important</option>
           <option value="blocked">Blocked</option>
           <option value="ready">Ready</option>
         </Select>
-        <Select aria-label="Sort planning tasks" value={sort} onChange={(e) => setSort(e.target.value)}>
+        <Select aria-label="Sort planning tasks" value={sort} onChange={(e) => update({ sort: e.target.value })}>
           <option value="priority">Priority</option>
           <option value="due">Due date</option>
           <option value="title">Title</option>
         </Select>
       </div>
+      {changed && (
+        <Button size="sm" variant="ghost" className="self-start text-brand" onClick={reset}>Reset planning view</Button>
+      )}
       {!openSprints.length && (
         <p className="text-sm text-fg-muted"><Link className="font-medium text-brand hover:underline" to="/sprints">Create a sprint</Link> to assign tasks.</p>
       )}
@@ -140,14 +158,14 @@ export function SprintTasks({ tasks, sprints, sprint, onPreview, showAssigned }:
         <EmptyState icon={ListChecks} title={filter || search ? 'No matching tasks' : tab === 'backlog' ? 'No tasks in the backlog' : 'No tasks assigned'}
           description={filter || search ? 'Try a different search or filter.' : tab === 'assigned' ? 'Switch to Backlog to add work.' : 'Unassigned open tasks appear here.'} />
       ) : (
-        <PagedList key={JSON.stringify([tab, search, filter, sort])} label={label} rows={rows}>
+        <PagedList label={label} rows={rows} page={view.page} onPageChange={page => update({ page })}>
           {(task) => (
             <li key={task.id} className="flex min-w-0 flex-col gap-3 px-4 py-3.5 transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-brand-soft/35 @xl:flex-row @xl:items-center @3xl:px-5">
               <div className="min-w-0 flex-1">
                 {onPreview ? (
                   <button type="button" className={titleClass} onClick={() => onPreview(task.id)}>{task.title}</button>
                 ) : (
-                  <Link className={titleClass} to={`/tasks/${task.id}`}>{task.title}</Link>
+                  <TaskLink className={titleClass} to={`/tasks/${task.id}`}>{task.title}</TaskLink>
                 )}
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-fg-muted">
                   <span className="font-medium text-fg-subtle tabular-nums">#{task.id}</span>

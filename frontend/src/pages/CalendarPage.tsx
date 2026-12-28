@@ -1,25 +1,24 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useOpenTask } from '../hooks/useTaskNavigation';
 import { apiDownload, isQueryError } from '../apiClient';
 import { QueryState } from '../components/QueryState';
 import { MonthGrid, type MonthGridTask } from '../components/calendar/MonthGrid';
 import { useCalendarMonthTasksQuery, useTaskMutations } from '../hooks/useApiQueries';
 import { useQuickCapture } from '../quickCaptureContext';
 import { useUndoToast } from '../undoToastContext';
-import { formatDateOnly } from '../lib/dateOnly';
+import { formatDateOnly, toDateOnlyKey, todayDateOnlyKey } from '../lib/dateOnly';
 import { Button, PageHeader } from '../components/ui';
 import { Download } from '../components/ui/icons';
 import { SectionTabs } from '../components/SectionTabs';
-import { CALENDAR_VIEW_TABS } from '../router/routes';
+import { useCalendarView } from '../hooks/useCalendarView';
 
 const monthLabelFormatter = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 export function CalendarPage() {
-  const now = new Date();
-  const [year, setYear] = useState(now.getUTCFullYear());
-  const [month, setMonth] = useState(now.getUTCMonth() + 1);
+  const { date, setDate, tabs } = useCalendarView();
+  const [year, month] = date.split('-').map(Number);
   const [isExporting, setIsExporting] = useState(false);
-  const navigate = useNavigate();
+  const openTask = useOpenTask();
   const { openQuickCapture } = useQuickCapture();
   const { showUndo } = useUndoToast();
   const { updateTaskDueDate } = useTaskMutations();
@@ -48,13 +47,7 @@ export function CalendarPage() {
 
   const shiftMonth = (delta: number) => {
     const next = new Date(Date.UTC(year, month - 1 + delta, 1));
-    setYear(next.getUTCFullYear());
-    setMonth(next.getUTCMonth() + 1);
-  };
-
-  const goToToday = () => {
-    setYear(now.getUTCFullYear());
-    setMonth(now.getUTCMonth() + 1);
+    setDate(toDateOnlyKey(next));
   };
 
   const exportIcs = async () => {
@@ -69,7 +62,7 @@ export function CalendarPage() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <SectionTabs items={CALENDAR_VIEW_TABS} ariaLabel="Calendar view" />
+        <SectionTabs items={tabs} ariaLabel="Calendar view" />
       </div>
       <PageHeader
         title="Calendar"
@@ -77,7 +70,7 @@ export function CalendarPage() {
         actions={
           <div className="flex items-center gap-2">
             <Button size="sm" onClick={() => shiftMonth(-1)} aria-label="Previous month">Previous</Button>
-            <Button size="sm" onClick={goToToday}>Today</Button>
+            <Button size="sm" onClick={() => setDate(todayDateOnlyKey())}>Today</Button>
             <Button size="sm" onClick={() => shiftMonth(1)} aria-label="Next month">Next</Button>
             <Button size="sm" onClick={exportIcs} disabled={isExporting}>
               <Download className="h-4 w-4" aria-hidden />
@@ -95,7 +88,7 @@ export function CalendarPage() {
         month={month}
         tasksByDay={hasData ? tasksByDay : {}}
         onDayClick={(dateKey) => openQuickCapture(dateKey)}
-        onTaskClick={(taskId) => navigate(`/tasks/${taskId}`)}
+        onTaskClick={(taskId) => openTask(taskId)}
         onTaskDrop={handleTaskDrop}
         dropDisabled={updateTaskDueDate.isPending}
       />

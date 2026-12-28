@@ -1,5 +1,5 @@
 import { DndContext, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { useNavigate } from 'react-router-dom';
+import { useOpenTask } from '../../hooks/useTaskNavigation';
 import { formatDateOnly, todayDateOnlyKey } from '../../lib/dateOnly';
 import type { SchedulePriority } from '../scheduler/schedulerTypes';
 import { Badge, cn } from '../ui';
@@ -37,7 +37,7 @@ function formatTime(value: string): string {
 }
 
 function EntryChip({ entry, disabled }: { entry: WeekEntry; disabled: boolean }) {
-  const navigate = useNavigate();
+  const openTask = useOpenTask();
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `${entry.kind}-${entry.id}`, data: { entry }, disabled });
   const Icon = entry.kind === 'HABIT' ? Flame : ListTodo;
 
@@ -47,7 +47,7 @@ function EntryChip({ entry, disabled }: { entry: WeekEntry; disabled: boolean })
       ref={setNodeRef}
       {...attributes}
       {...listeners}
-      onClick={() => { if (entry.kind === 'TASK' && entry.taskId !== undefined) navigate(`/tasks/${entry.taskId}`); }}
+      onClick={() => { if (entry.kind === 'TASK' && entry.taskId !== undefined) openTask(entry.taskId); }}
       className={cn(
         'flex w-full cursor-grab items-center gap-1.5 rounded-md border border-line bg-inset/40 px-2 py-1.5 text-left text-xs transition-shadow active:cursor-grabbing',
         isDragging && 'z-10 opacity-60 shadow-lg',

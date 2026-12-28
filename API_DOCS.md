@@ -70,6 +70,12 @@ The web app opens `/tasks/board?board=42`. Optional parameters include `project`
 
 The web dashboard lives at `/dashboard`. Use `/focus` for task-linked and independent focus sessions. Desktop and mobile navigation share the same account favorites.
 
+The calendar routes use `date=YYYY-MM-DD` as a shared day for Month, Week and Day. Day accepts `focus=work` or `focus=training`. Auto-plan accepts `tab=board`, `tab=today` or `tab=weekly`. The task list supports `scope=active`, `scope=done` and `scope=archive` alongside existing filters.
+
+Opening a task in the same tab keeps the originating view in browser history. Its return link and Cancel restore that view. A direct `/tasks/{id}` link falls back to All tasks.
+
+The standalone backlog, each sprint planner and each board's backlog drawer remember the planning list, text, filter, ordering and page independently within the current browser tab and account. **Reset planning view** restores the defaults for just that list. This state is separate from saved searches and uses no new API.
+
 | Method | Path | Request and success |
 | --- | --- | --- |
 | GET | `/api/v1/favorites` | 200 with an array of pinned boards, projects and searches for the signed-in user |
