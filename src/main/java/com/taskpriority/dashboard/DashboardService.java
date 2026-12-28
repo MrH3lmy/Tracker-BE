@@ -5,6 +5,7 @@ import com.taskpriority.model.Status;
 import com.taskpriority.model.Task;
 import com.taskpriority.repository.TaskRepository;
 import com.taskpriority.service.PriorityEngine;
+import com.taskpriority.service.TaskReadinessService;
 import com.taskpriority.service.TaskService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,10 +32,24 @@ public class DashboardService {
         List<Task> tasks = taskRepository.findByUserId(userId);
         int total = tasks.size();
         int completed = (int) tasks.stream().filter(t -> t.getStatus() == Status.DONE).count();
-        int active = (int) tasks.stream().filter(t -> t.getStatus() != Status.DONE && t.getStatus() != Status.CANCELLED).count();
-        int overdue = taskRepository.findOverdueTasks(userId, LocalDate.now(), Status.DONE).size();
-        int dueToday = taskRepository.findByUserIdAndDueDate(userId, LocalDate.now()).size();
-        int dueThisWeek = taskRepository.findByUserIdAndDueDateBetween(userId, LocalDate.now(), LocalDate.now().plusDays(6)).size();
+        // Use the same dates and open work for all three buckets. Due today is still on time.
+        LocalDate today = LocalDate.now();
+        LocalDate nextWeek = today.plusDays(7);
+        int active = 0;
+        int overdue = 0;
+        int dueToday = 0;
+        int dueThisWeek = 0;
+        for (Task task : tasks) {
+            if (task.isDeleted() || TaskReadinessService.CLOSED_STATUSES.contains(task.getStatus())) continue;
+            active++;
+            LocalDate due = task.getDueDate();
+            if (due == null) continue;
+            if (due.isBefore(today)) overdue++;
+            else if (due.isBefore(nextWeek)) {
+                dueThisWeek++;
+                if (due.equals(today)) dueToday++;
+            }
+        }
         int important = (int) tasks.stream().filter(Task::isImportant).count();
         int deleted = (int) tasks.stream().filter(Task::isDeleted).count();
         int blocked = (int) tasks.stream().filter(t -> t.getStatus() == Status.BLOCKED).count();

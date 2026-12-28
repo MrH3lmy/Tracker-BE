@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { cn } from '../ui';
 import { NavGroups, type NavDensity } from './NavList';
+import { TrackerMark } from './TrackerMark';
 import type { NavGroup } from './navigation';
 
 export interface SidebarProps {
@@ -23,29 +24,29 @@ export function Sidebar({ groups, density }: SidebarProps) {
     <aside
       data-density={density}
       className={cn(
-        'sticky top-0 hidden h-dvh shrink-0 flex-col gap-4 overflow-y-auto border-r border-line bg-card py-3 md:flex',
-        isRail ? 'w-(--shell-rail-w) px-1.5' : 'w-(--shell-sidebar-w) px-2',
+        'sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line bg-card md:flex',
+        isRail ? 'w-(--shell-rail-w)' : 'w-(--shell-sidebar-w)',
       )}
     >
       <Link
         to="/today"
         className={cn(
-          'flex min-h-11 items-center gap-2.5 rounded-md px-1.5 transition-colors duration-(--duration-fast) hover:bg-inset',
-          isRail && 'justify-center',
+          'flex h-(--shell-topbar-h) shrink-0 items-center gap-2.5 border-b border-line hover:bg-canvas focus-visible:-outline-offset-4',
+          isRail ? 'justify-center' : 'px-5',
         )}
       >
-        <span
-          aria-hidden
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-brand text-[13px] font-bold text-brand-fg"
-        >
-          T
-        </span>
-        <span className={cn('truncate text-sm font-semibold tracking-tight text-fg', isRail && 'sr-only')}>
+        <TrackerMark />
+        <span className={cn('truncate text-[18px] font-bold tracking-[-0.045em] text-fg', isRail && 'sr-only')}>
           Tracker
         </span>
       </Link>
 
-      <NavGroups groups={groups} density={density} />
+      <div className={cn(
+        'min-h-0 flex-1 overflow-y-auto overscroll-contain bg-canvas/50 py-4 [scrollbar-width:thin]',
+        isRail ? 'px-1.5' : 'px-2.5',
+      )}>
+        <NavGroups groups={groups} density={density} />
+      </div>
     </aside>
   );
 }

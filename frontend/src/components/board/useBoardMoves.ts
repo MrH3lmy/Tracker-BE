@@ -15,9 +15,10 @@ import {
 } from './swimlanes';
 
 const key = ['board-lanes'];
-export const laneCollision: CollisionDetection = (args) => {
+export const boardCollision: CollisionDetection = (args) => {
   if (!args.pointerCoordinates) return closestCenter(args);
-  // Each card sits inside a larger droppable cell. Prefer the precise card target.
+  // A grab near the edge of a card can leave its center in the previous column.
+  // Follow the pointer and prefer a card over its enclosing column or lane.
   const hits = pointerWithin(args);
   const card = hits.find((hit) => typeof hit.id === 'number');
   return card ? [card] : hits;

@@ -58,6 +58,16 @@ it('keeps only open, unassigned tasks in priority order and ignores historical m
   expect(within(screen.getByRole('list', { name: 'Backlog tasks' })).getAllByRole('link')[0]).toHaveTextContent('Back from launch');
 });
 
+it('shows the complete sprint name on each assignment and preserves native selection', async () => {
+  const name = 'Sprint 04 · Private beta and onboarding improvements';
+  setup(<SprintPage view="sprints" />, [{ ...active, name }, planned]);
+  const list = within(await screen.findByRole('list', { name: 'Assigned tasks' }));
+  expect(list.getAllByText(name)).toHaveLength(2);
+  expect(list.getByRole('combobox', { name: 'Assign Current work' })).toHaveValue('1');
+  expect(list.getByRole('combobox', { name: 'Assign Finished work' })).toBeDisabled();
+  expect(screen.getByRole('progressbar', { name: 'Sprint completion' })).toHaveAttribute('aria-valuenow', '50');
+});
+
 it('moves tasks to and from open sprints, re-reading canonical assignments after every write', async () => {
   const { user, list, write } = setup(<SprintPage view="backlog" />);
   const select = await screen.findByLabelText('Assign Back from launch');

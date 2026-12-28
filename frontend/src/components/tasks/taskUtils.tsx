@@ -45,8 +45,10 @@ export const formatMinutes = (minutes?: number) => {
 };
 
 export const isOverdue = (task: TaskRecord) => {
+  // A transition can leave a stale server flag on an otherwise closed card.
+  if (task.status === 'DONE' || task.status === 'CANCELLED') return false;
   if (task.overdue) return true;
-  if (!task.dueDate || task.status === 'DONE' || task.status === 'CANCELLED') return false;
+  if (!task.dueDate) return false;
   const due = new Date(task.dueDate);
   if (Number.isNaN(due.getTime())) return false;
   due.setHours(23, 59, 59, 999);

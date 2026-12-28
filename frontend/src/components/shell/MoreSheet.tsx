@@ -1,10 +1,10 @@
 import * as RadixDialog from '@radix-ui/react-dialog';
-import { cn } from '../ui';
+import { Button, cn } from '../ui';
 import { X } from '../ui/icons';
-import { Button } from '../ui';
 import { useReturnFocus } from '../ui/useReturnFocus';
 import { NavGroups } from './NavList';
 import { AccountMenu } from './AccountMenu';
+import { TrackerMark } from './TrackerMark';
 import type { NavGroup } from './navigation';
 import type { AuthUser } from '../../authContext';
 
@@ -17,7 +17,7 @@ export interface MoreSheetProps {
 }
 
 /**
- * The one place below `lg` that lists every destination, replacing the inline
+ * The one place below `md` that lists every destination, replacing the inline
  * nav panel that used to duplicate the sidebar under the header.
  *
  * `persistent-nav`: core navigation stays reachable from any depth.
@@ -41,25 +41,28 @@ export function MoreSheet({ open, onOpenChange, groups, user, onLogout }: MoreSh
             'border-r border-line bg-card md:hidden',
           )}
         >
-          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-            <RadixDialog.Title className="text-sm font-semibold text-fg">Navigate</RadixDialog.Title>
+          <div className="flex h-(--shell-topbar-h) shrink-0 items-center gap-2.5 border-b border-line pr-2 pl-5">
+            <TrackerMark />
+            <RadixDialog.Title className="mr-auto text-[18px] font-bold tracking-[-0.045em] text-fg">
+              Tracker<span className="sr-only"> navigation</span>
+            </RadixDialog.Title>
             <RadixDialog.Description className="sr-only">
               All Tracker destinations and account actions
             </RadixDialog.Description>
             <RadixDialog.Close asChild>
-              <Button variant="ghost" size="sm" iconOnly aria-label="Close navigation menu">
-                <X className="h-4 w-4" aria-hidden />
+              <Button variant="ghost" size="sm" iconOnly className="min-h-11 min-w-11" aria-label="Close navigation menu">
+                <X className="size-5" aria-hidden />
               </Button>
             </RadixDialog.Close>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-canvas/50 px-2.5 py-4">
             <NavGroups groups={groups} density="full" onNavigate={() => onOpenChange(false)} />
           </div>
 
           {user && (
-            <div className="border-t border-line px-2 py-2">
-              <AccountMenu user={user} onLogout={onLogout} />
+            <div className="border-t border-line px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+              <AccountMenu user={user} onLogout={onLogout} inSheet />
             </div>
           )}
         </RadixDialog.Content>

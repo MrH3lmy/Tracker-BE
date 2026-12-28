@@ -2,6 +2,9 @@ package com.taskpriority.focus;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.taskpriority.model.SavedBoardView;
+import com.taskpriority.model.Status;
+import com.taskpriority.repository.SavedBoardViewRepository;
 import com.taskpriority.repository.UserRepository;
 import com.taskpriority.support.TestAuthSupport;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,6 +17,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,10 +42,12 @@ class FocusSessionControllerIntegrationTest {
 
     @Autowired MockMvc mockMvc;
     @Autowired UserRepository userRepository;
+    @Autowired SavedBoardViewRepository views;
+    private Long owner;
 
     @BeforeEach
     void loginTestUser() {
-        TestAuthSupport.loginAsNewUser(userRepository);
+        owner = TestAuthSupport.loginAsNewUser(userRepository).getId();
     }
 
     private long startSession() throws Exception {
@@ -125,6 +132,47 @@ class FocusSessionControllerIntegrationTest {
                 .andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.note").value("Got a lot done"))
                 .andExpect(jsonPath("$.actualMinutes").value(org.hamcrest.Matchers.greaterThanOrEqualTo(0)));
+    }
+
+    @Test
+    void fullDoneColumnKeepsSessionActiveUntilUserStopsWithoutCompleting() throws Exception {
+        mockMvc.perform(post("/api/v1/tasks").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Released","status":"DONE"}
+                                """))
+                .andExpect(status().isCreated());
+        String task = mockMvc.perform(post("/api/v1/tasks").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Draft","status":"IN_PROGRESS"}
+                                """))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long taskId = jsonMapper.readTree(task).get("id").asLong();
+        var columns = Arrays.stream(Status.values()).map(value ->
+                new SavedBoardView.DisplayColumn(value.name(), value, value == Status.DONE ? 1 : null)).toList();
+        views.save(new SavedBoardView(owner, "Release", new SavedBoardView.Layout(List.of(), columns)));
+        String started = mockMvc.perform(post("/api/v1/focus-sessions").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"taskId\":" + taskId + "}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long sessionId = jsonMapper.readTree(started).get("id").asLong();
+
+        mockMvc.perform(patch("/api/v1/focus-sessions/{id}/stop", sessionId).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"note":"Checked links","completeTask":true}
+                                """))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("WIP limit")));
+        mockMvc.perform(get("/api/v1/focus-sessions/active"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value((int) sessionId))
+                .andExpect(jsonPath("$.status").value("RUNNING"));
+
+        mockMvc.perform(patch("/api/v1/focus-sessions/{id}/stop", sessionId).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"note":"Checked links","completeTask":false}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.note").value("Checked links"));
+        mockMvc.perform(get("/api/v1/focus-sessions/active")).andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/tasks/{id}", taskId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("IN_PROGRESS"));
     }
 
     @Test

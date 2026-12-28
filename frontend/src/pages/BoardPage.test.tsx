@@ -512,6 +512,19 @@ describe('BoardPage - mobile shows one column at a time', () => {
     expect(screen.queryByRole('region', { name: /To do column/ })).toBeNull();
   });
 
+  it('switches to the first column from a status link, keeps other filters and restores the link on Back', async () => {
+    const user = userEvent.setup();
+    renderBoard({ multiColumn: false, entry: '/tasks/board?status=DONE&focus=work' });
+    const tabs = within(await screen.findByRole('navigation', { name: 'Board column' }));
+    expect(tabs.getByRole('button', { name: /Done/ })).toHaveAttribute('aria-current', 'true');
+    await user.click(tabs.getByRole('button', { name: /To do/ }));
+    expect(await screen.findByRole('region', { name: 'To do column, 1 task' })).toBeVisible();
+    expect(screen.getByTestId('location')).toHaveTextContent('/tasks/board?focus=work&column=1');
+    await user.click(screen.getByRole('button', { name: 'history back' }));
+    expect(await screen.findByRole('region', { name: /Done column/ })).toBeVisible();
+    expect(screen.getByTestId('location')).toHaveTextContent('/tasks/board?status=DONE&focus=work');
+  });
+
   it('puts the selected column in the URL so back and share both work', async () => {
     const user = userEvent.setup();
     renderBoard({ multiColumn: false });

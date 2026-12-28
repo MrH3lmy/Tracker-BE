@@ -1,11 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
-  closestCenter,
   useSensor,
   useSensors,
   type DragStartEvent,
@@ -35,16 +34,16 @@ import {
 import { useElementWidth } from '../components/board/useElementWidth';
 import { matchesFocus, type Focus } from '../components/scheduler/schedulerStyleUtils';
 import { useBoardColumnsQuery, useProjectsQuery, useTasksQuery } from '../hooks/useApiQueries';
-import { Button, EmptyState, SegmentedControl, Select, cn } from '../components/ui';
-import { Columns3, RefreshCw } from '../components/ui/icons';
+import { Button, EmptyState, SegmentedControl, cn } from '../components/ui';
+import { ChevronDown, Columns3, FolderKanban, Grid2x2, List, RefreshCw, Rows3, SlidersHorizontal } from '../components/ui/icons';
 import { BoardPlanning } from '../components/sprints/BoardPlanning';
 import { useSprints } from '../components/sprints/useSprints';
-import { useBoardMoves, laneCollision } from '../components/board/useBoardMoves';
+import { useBoardMoves, boardCollision } from '../components/board/useBoardMoves';
 import { LaneMoveDialog } from '../components/board/LaneMoveDialog';
-import { Capacity } from '../components/board/Capacity';
+import { ColumnLabel } from '../components/board/ColumnLabel';
 import { SwimlaneGrid } from '../components/board/SwimlaneGrid';
 import { LANE_LABELS, parseGrouping, withUsage } from '../components/board/swimlanes';
-import { SectionTabs } from '../components/SectionTabs';
+
 import { TASK_VIEW_TABS } from '../router/routes';
 import { useMediaQuery } from '../components/shell/useMediaQuery';
 
@@ -62,22 +61,30 @@ const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 const isFocus = (value: string | null): value is Focus =>
   value === 'all' || value === 'work' || value === 'training';
 
-/**
- * The Kanban board.
- *
- * Design: `design-system/tracker-v2/pages/board.md` ("Ruled Board").
- * Research: `design-system/tracker-v2/research/board-kanban/`.
- *
- * The board is a ruled instrument rather than a page of cards: full-bleed and
- * viewport-height on desktop, with the column rail scrolling horizontally, each
- * column body scrolling vertically, column headers staying put, and the page not
- * scrolling at all (`Data-Dense Dashboard`: "overflow: auto", "sticky headers";
- * `horizontal-scroll`: the region scrolls, never the page).
- *
- * Backend truth is untouched: `task.blocked`, `task.ready` and `task.blockers[]`
- * are rendered and aggregated exactly as the API reports them. Neither axis is
- * ever derived from the other.
- */
+const viewIcons: Record<string, typeof List> = {
+  Board: Columns3, List, Matrix: Grid2x2, Projects: FolderKanban,
+};
+
+function TaskViews() {
+  return (
+    <nav aria-label="Task view" className="flex items-center gap-1 rounded-lg bg-inset p-1">
+      {TASK_VIEW_TABS.map(item => {
+        const Icon = viewIcons[item.label] ?? List;
+        return (
+          <NavLink key={item.path} to={item.path} end={item.end} title={item.label} aria-label={item.label}
+            className={({ isActive }) => cn(
+              'flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-[13px] font-medium max-md:min-h-10 max-md:flex-1 lg:px-3',
+              isActive ? 'bg-card text-brand shadow-xs' : 'text-fg-muted hover:text-fg',
+            )}>
+            <Icon className="size-4 max-md:hidden" aria-hidden />
+            <span className="max-md:text-xs md:max-lg:hidden">{item.label}</span>
+          </NavLink>
+        );
+      })}
+    </nav>
+  );
+}
+
 export function BoardPage() {
   const boards = useBoards();
   const projectsQuery = useProjectsQuery();
@@ -89,6 +96,8 @@ export function BoardPage() {
   const sprints = useSprints();
   const { announce } = useAnnouncement();
   const showAllColumns = useMediaQuery(MULTI_COLUMN_QUERY);
+  const [viewOpen, setViewOpen] = useState(false);
+  const tabList = useRef<HTMLUListElement>(null);
   const prefersReducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
   const [availableWidth, measureBoard] = useElementWidth<HTMLDivElement>();
   const [activeTaskId, setActiveTaskId] = useState<number | null>(null);
@@ -137,15 +146,6 @@ export function BoardPage() {
         params.delete('column');
       },
       { replace: true },
-    );
-
-  const setVisibleColumnId = (columnId: number, isFirst: boolean) =>
-    updateParams(
-      (params) => {
-        if (isFirst) params.delete('column');
-        else params.set('column', String(columnId));
-      },
-      { replace: false },
     );
 
   const boardId = searchParams.get('board');
@@ -260,6 +260,31 @@ export function BoardPage() {
   const activeModel = columnModels.find((model) => model.column.id === columnIdParam)
     ?? columnModels.find((model) => model.column.status === filters.status)
     ?? columnModels[0];
+  const currentColumn = activeModel?.column.id;
+  useLayoutEffect(() => {
+    // Scroll only the tab rail. scrollIntoView would also move the page.
+    const rail = tabList.current;
+    const tab = rail?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!rail || !tab) return;
+    const bounds = rail.getBoundingClientRect();
+    const item = tab.getBoundingClientRect();
+    if (item.left < bounds.left || item.right > bounds.right) {
+      rail.scrollLeft += item.left - bounds.left - (bounds.width - item.width) / 2;
+    }
+  }, [currentColumn, showAllColumns, columns, isLoading]);
+
+  const changeColumn = (id: number) => {
+    if (id === currentColumn) return;
+    const column = columns.find(c => c.id === id);
+    const resetStatus = Boolean(filters.status && column?.status !== filters.status);
+    // A different column cannot match the previous status. Preserve the other
+    // filters and let Back restore the exact filtered view.
+    updateParams(params => {
+      if (resetStatus) params.delete('status');
+      params.set('column', String(id));
+    }, { replace: false });
+    if (resetStatus) announce('Status filter cleared to show ' + column?.name + '.');
+  };
   const activeTask = activeTaskId == null ? undefined : tasks.find((task) => task.id === activeTaskId);
   const visibleModels = showAllColumns ? columnModels : activeModel ? [activeModel] : [];
 
@@ -279,105 +304,100 @@ export function BoardPage() {
     maxWidth: showAllColumns ? Math.max(visibleModels.length, 1) * MAX_COLUMN_WIDTH_PX : undefined,
   };
 
-  return (
-    <div
-      className={cn(
-        'flex flex-col',
-        // The board owns the viewport on desktop: it is the scroll host, the
-        // page is not. Below `md` the page scrolls vertically as usual.
-        'md:h-[calc(100dvh-var(--shell-topbar-h))] md:overflow-hidden',
-      )}
-    >
-      <div className="flex shrink-0 flex-col gap-3 px-4 pt-4 pb-3 sm:px-6">
-        <SectionTabs items={TASK_VIEW_TABS} ariaLabel="Task view" />
+  const completed = columnModels.find(m => m.column.status === 'DONE')?.counts.total ?? 0;
+  const summaryText = isLoading ? 'Loading the board.' : hasError ? 'The board could not be loaded.'
+    : missing ? 'Saved board unavailable.' : hasData ? summary.text : 'Move work across columns.';
+  // Size the toolbar to the board itself so collapsing the sidebar makes room
+  // for the expanded controls, even on the same screen.
+  const compactViews = !showAllColumns || (availableWidth != null && availableWidth < 1000);
+  const showViews = compactViews && viewOpen;
+  const groupPicker = (
+    <label className="relative inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-2 text-[13px] font-medium text-fg-muted hover:bg-inset focus-within:ring-2 focus-within:ring-brand">
+      <Rows3 className="size-4" aria-hidden />
+      <span aria-hidden>{grouping ? 'By ' + LANE_LABELS[grouping].toLowerCase() : 'Group by'}</span>
+      <ChevronDown className="size-3.5" aria-hidden />
+      <select aria-label="Swimlanes" className="absolute inset-0 size-full cursor-pointer opacity-0"
+        value={grouping ?? ''} onChange={(event) => {
+          const value = event.target.value;
+          updateParams((params) => {
+            if (value) params.set('group', value);
+            else params.delete('group');
+          }, { replace: true });
+        }}>
+        <option value="">No swimlanes</option>
+        {Object.entries(LANE_LABELS).map(([key, label]) =>
+          <option key={key} value={key}>By {label.toLowerCase()}</option>)}
+      </select>
+    </label>
+  );
+  const focusSwitch = (
+    <SegmentedControl className="shrink-0 [&>button]:flex-none [&>button]:px-2.5 [&>button]:text-xs"
+      value={focus} onValueChange={setFocus} options={focusOptions} aria-label="Focus filter" />
+  );
 
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <BoardControls
-            boards={boards}
-            selected={selected}
-            projects={projects}
-            initialProjectId={scopedProjects.find((project) => String(project.id) === filters.project)?.id}
-            onSelect={selectBoard}
-            projectsUnavailable={isQueryError(projectsQuery.data)}
-            onRetryProjects={() => void projectsQuery.refetch()}
-          />
-          {!missing && <BoardFilters
-            tasks={scopedTasks}
-            projects={scopedProjects}
-            columns={columns}
-            allProjects={!scope.size}
-            filters={filters}
-            onChange={(name, value) => {
-              setNotice(null);
-              updateParams((params) => {
-                if (value) params.set(name, value);
-                else params.delete(name);
-                if (name === 'status') params.delete('column');
-              }, { replace: true });
-            }}
-            onClear={clearFilters}
-          />}
-        </div>
-        {!missing && <div className="flex flex-wrap items-center justify-between gap-2">
-          <BoardPlanning tasks={filteredTasks} sprintId={sprintId} onSprintChange={setSprint} onPreview={openPreview} />
-          <div className="w-full sm:w-44">
-            <Select aria-label="Swimlanes" value={grouping ?? ''} onChange={(event) => {
-              const value = event.target.value;
-              updateParams((params) => {
-                if (value) params.set('group', value);
-                else params.delete('group');
-              }, { replace: true });
-            }}>
-              <option value="">No swimlanes</option>
-              {Object.entries(LANE_LABELS).map(([key, label]) =>
-                <option key={key} value={key}>By {label.toLowerCase()}</option>)}
-            </Select>
+  return (
+    <div className="relative flex min-w-0 max-w-full flex-col md:h-[calc(100dvh-var(--shell-topbar-h))] md:overflow-hidden">
+      <div className="shrink-0 border-b border-line bg-card px-3 py-2.5 md:px-5 md:py-4">
+        <h1 className="sr-only">{selected?.name ?? 'Board'}</h1>
+        <p className="sr-only" role="status" aria-live="polite" aria-atomic="true" aria-label="Board contents">{summaryText}</p>
+        <BoardControls
+          boards={boards}
+          selected={selected}
+          projects={projects}
+          initialProjectId={scopedProjects.find((project) => String(project.id) === filters.project)?.id}
+          onSelect={selectBoard}
+          projectsUnavailable={isQueryError(projectsQuery.data)}
+          onRetryProjects={() => void projectsQuery.refetch()}
+        >
+          <div className="me-auto flex min-w-0 items-center gap-2 md:ms-1">
+            {summary.total > 0 && !isLoading && !hasError && (
+              <span className="hidden size-4 shrink-0 place-items-center rounded-full lg:grid"
+                title={completed + ' of ' + summary.total + ' tasks done'}
+                style={{ background: `conic-gradient(var(--app-positive) ${100 * completed / summary.total}%, var(--app-line) 0)` }}>
+                <span className="size-2.5 rounded-full bg-card" />
+              </span>
+            )}
+            <span className="hidden truncate text-xs text-fg-muted lg:inline" aria-hidden>{summaryText}</span>
           </div>
-        </div>}
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="min-w-0">
-            <h1 className="sr-only">{selected?.name ?? 'Board'}</h1>
-            {/*
-              `contextual-live-badge-updates`: one atomic status message for the
-              whole board, named so it is distinguishable from the shell's own
-              announcements. This replaces the per-column `role="status"` regions
-              the previous board rendered, which competed with each other.
-            */}
-            <p
-              className="mt-0.5 text-sm text-fg-muted"
-              role="status"
-              aria-live="polite"
-              aria-atomic="true"
-              aria-label="Board contents"
-            >
-              {/*
-                One region, one sentence, whatever the board is doing -- loading
-                included, so a screen reader never has two board statuses talking
-                over each other.
-              */}
-              {isLoading
-                ? 'Loading the board.'
-                : hasError
-                  ? 'The board could not be loaded.'
-                  : missing ? 'Saved board unavailable.' : hasData
-                    ? summary.text
-                    : 'Move work across columns.'}
-            </p>
+          {showAllColumns && <TaskViews />}
+          {compactViews && (
+            <Button variant="ghost" iconOnly aria-expanded={viewOpen} aria-label="Board view options"
+              aria-controls="board-view-options" className={cn('size-10!', (grouping || focus !== 'all' || viewOpen) && 'bg-brand-soft! text-brand!')}
+              onClick={() => setViewOpen(value => !value)}>
+              <SlidersHorizontal className="size-[18px]" aria-hidden />
+            </Button>
+          )}
+        </BoardControls>
+
+        {showViews && (
+          <div id="board-view-options" className="mt-2 flex flex-col gap-2 rounded-xl border border-line p-2 md:items-end">
+            {!showAllColumns && <TaskViews />}
+            <div className="flex flex-wrap items-center justify-between gap-1 md:gap-4">{groupPicker}{focusSwitch}</div>
           </div>
-          <div className="flex max-w-full flex-wrap items-center gap-2">
-            <SegmentedControl className="[&>button]:flex-none" value={focus} onValueChange={setFocus} options={focusOptions} aria-label="Focus filter" />
+        )}
+        {!missing && (
+          <div className="@container/toolbar mt-2 flex min-w-0 items-center gap-1 md:mt-3.5 md:flex-wrap md:gap-x-2 md:gap-y-2">
+            <BoardPlanning tasks={filteredTasks} sprintId={sprintId} onSprintChange={setSprint} onPreview={openPreview} />
+            {!compactViews && <><span className="h-5 w-px bg-line" aria-hidden />{groupPicker}{focusSwitch}</>}
+            <BoardFilters
+              tasks={scopedTasks} projects={scopedProjects} columns={columns} allProjects={!scope.size}
+              filters={filters} compact={!showAllColumns || (availableWidth != null && availableWidth < 800)}
+              onChange={(name, value) => {
+                setNotice(null);
+                updateParams((params) => {
+                  if (value) params.set(name, value);
+                  else params.delete(name);
+                  if (name === 'status') params.delete('column');
+                }, { replace: true });
+              }}
+              onClear={clearFilters}
+            />
             {hasData && !hasError && !isLoading && scrollColumns && (
-              <BoardScrollControls
-                key={boardId}
-                viewport={viewport}
-                count={columns.length}
-                width={columnWidth}
-                perPage={columnsPerPage}
-                start={columns.findIndex((column) => column.status === filters.status)}
-              />
+              <BoardScrollControls key={boardId} viewport={viewport} count={columns.length} width={columnWidth}
+                perPage={columnsPerPage} start={columns.findIndex(column => column.status === filters.status)} />
             )}
           </div>
-        </div>
+        )}
       </div>
 
       {isLoading && (
@@ -480,45 +500,19 @@ export function BoardPage() {
             }}
           />}
           {!showAllColumns && activeModel && (
-            /*
-              Phones use a column switcher with bookmarkable destinations.
-
-              Sticky, so column context is never lost mid-scroll, and each entry
-              carries its own blocked count so the user can see which column
-              needs attention without visiting it.
-            */
-            <nav
-              aria-label="Board column"
-              className="sticky top-(--shell-topbar-h) z-(--z-sticky) shrink-0 border-b border-line bg-canvas px-4 pb-2 sm:px-6"
-            >
-              <ul className="flex gap-1.5 overflow-x-auto pb-1">
-                {columnModels.map((model, index) => {
-                  const isActive = model.column.id === activeModel.column.id;
+            <nav aria-label="Board column" className="sticky top-(--shell-topbar-h) z-(--z-sticky) shrink-0 bg-canvas">
+              <ul ref={tabList} className="flex gap-1 overflow-x-auto px-2.5 py-2 [scrollbar-width:none]">
+                {columnModels.map(model => {
+                  const active = model.column.id === currentColumn;
                   return (
                     <li key={model.column.id}>
-                      <button
-                        type="button"
-                        onClick={() => setVisibleColumnId(model.column.id, index === 0)}
-                        aria-current={isActive ? 'true' : undefined}
+                      <button type="button" onClick={() => changeColumn(model.column.id)}
+                        aria-current={active ? 'true' : undefined}
                         className={cn(
-                          'flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-sm whitespace-nowrap',
-                          'transition-colors duration-(--duration-fast)',
-                          isActive
-                            ? 'border-brand bg-brand-soft font-semibold text-brand'
-                            : 'border-line-control font-medium text-fg-muted hover:bg-inset hover:text-fg',
-                        )}
-                      >
-                        {model.column.name}
-                        <span className="text-xs tabular-nums" data-numeric>
-                          {model.counts.total}
-                        </span>
-                        <Capacity column={model.column} />
-                        {/* `color-not-only`: the caution tint is always backed by the word. */}
-                        {model.counts.blocked > 0 && (
-                          <span className="rounded-full bg-caution-soft px-1.5 text-[11px] font-semibold text-caution">
-                            <span data-numeric>{model.counts.blocked}</span> blocked
-                          </span>
-                        )}
+                          'flex min-h-11 max-w-[80vw] shrink-0 cursor-pointer items-center gap-2 rounded-lg border px-3 text-[13px] whitespace-nowrap',
+                          active ? 'border-line bg-card text-brand shadow-xs' : 'border-transparent text-fg-muted hover:bg-inset',
+                        )}>
+                        <ColumnLabel model={model} compact />
                       </button>
                     </li>
                   );
@@ -529,7 +523,7 @@ export function BoardPage() {
 
           <DndContext
             sensors={sensors}
-            collisionDetection={grouping ? laneCollision : closestCenter}
+            collisionDetection={boardCollision}
             onDragStart={handleDragStart}
             onDragEnd={(event) => { setActiveTaskId(null); moves.onDrop(event); }}
             onDragCancel={() => setActiveTaskId(null)}
@@ -540,9 +534,9 @@ export function BoardPage() {
               true available width and capping the grid cannot feed back into
               the measurement.
             */}
-            <div className="min-h-0 flex-1 px-1 sm:px-3">
+            <div className="min-h-0 min-w-0 flex-1 px-1 md:px-3 md:pt-1.5">
               <div ref={measureBoard} className="h-full min-h-0 min-w-0">
-                <div ref={viewport} className={cn('h-full md:snap-x md:overflow-x-auto', grouping && 'md:overflow-y-auto')}>
+                <div ref={viewport} className={cn('relative h-full min-w-0 md:snap-x md:overflow-x-auto md:overscroll-x-contain md:[contain:layout_paint]', grouping && 'md:overflow-y-auto')}>
                   {grouping ? (
                     <SwimlaneGrid key={`${boardId}-${grouping}-${sprintId}`} {...columnProps}
                       style={gridStyle} models={visibleModels} lanes={moves.lanes} />
@@ -567,7 +561,7 @@ export function BoardPage() {
             <DragOverlay dropAnimation={prefersReducedMotion ? null : undefined}>
               {activeTask ? (
                 <div aria-hidden="true" inert className="cursor-grabbing" style={{ width: columnWidth }}>
-                  <BoardCardShell task={activeTask} columns={columns} onMove={() => {}} elevated />
+                  <BoardCardShell task={activeTask} columns={columns} projectName={activeTask.projectId != null ? projectNames.get(activeTask.projectId) : undefined} onMove={() => {}} elevated />
                 </div>
               ) : null}
             </DragOverlay>

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { FocusSessionRecord } from './focusTypes';
 import { useFocusActiveQuery, useFocusSessionMutations } from '../../hooks/useApiQueries';
 import { Button, Card, Checkbox, Popover, PopoverContent, PopoverTrigger, Textarea } from '../ui';
 import { Check, Pencil, X } from '../ui/icons';
@@ -12,35 +13,39 @@ const formatElapsed = (totalSeconds: number) => {
 };
 
 export function FocusTimerWidget() {
-  const activeQuery = useFocusActiveQuery();
+  const { data } = useFocusActiveQuery();
+  const session = data?.ok ? data.data : null;
+  // A retry note belongs to exactly one session, even if another tab starts the next one.
+  return session ? <ActiveTimer key={session.id} session={session} /> : null;
+}
+
+function ActiveTimer({ session }: { session: FocusSessionRecord }) {
   const { pauseSession, resumeSession, stopSession } = useFocusSessionMutations();
-  const session = activeQuery.data?.data ?? null;
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState(session.elapsedMinutes * 60);
   const [stopOpen, setStopOpen] = useState(false);
   const [note, setNote] = useState('');
   const [completeTask, setCompleteTask] = useState(false);
-  const tickRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
-    if (!session) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seeding the live timer display from a freshly-fetched elapsedMinutes, not deriving render state.
     setElapsedSeconds(session.elapsedMinutes * 60);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-seed only when the session identity/status/known elapsed minutes change, not every render.
-  }, [session?.id, session?.status, session?.elapsedMinutes]);
+  }, [session.status, session.elapsedMinutes]);
 
   useEffect(() => {
-    if (!session || session.status !== 'RUNNING') return undefined;
-    tickRef.current = window.setInterval(() => setElapsedSeconds((seconds) => seconds + 1), 1000);
-    return () => window.clearInterval(tickRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the session's identity/status should restart the ticking interval.
-  }, [session?.id, session?.status]);
-
-  if (!session) return null;
+    if (session.status !== 'RUNNING') return;
+    const tick = window.setInterval(() => setElapsedSeconds((seconds) => seconds + 1), 1000);
+    return () => window.clearInterval(tick);
+  }, [session.status]);
 
   const busy = pauseSession.isPending || resumeSession.isPending || stopSession.isPending;
 
-  const confirmStop = () => {
-    stopSession.mutate({ id: session.id, body: { note: note.trim() || undefined, completeTask } }, {
+  const failed = stopSession.isError || (stopSession.data && !stopSession.data.ok);
+  const rejected = stopSession.data?.status === 400;
+  const message = (stopSession.data?.data as { message?: unknown } | null)?.message;
+  const canStopSeparately = rejected && completeTask && stopSession.variables?.body?.completeTask;
+
+  const confirmStop = (markComplete: boolean) => {
+    stopSession.mutate({ id: session.id, body: { note: note.trim() || undefined, completeTask: markComplete } }, {
       onSuccess: (result) => {
         if (result.ok) { setStopOpen(false); setNote(''); setCompleteTask(false); }
       },
@@ -69,7 +74,7 @@ export function FocusTimerWidget() {
               Stop
             </Button>
           </PopoverTrigger>
-          <PopoverContent aria-label="Stop focus session">
+          <PopoverContent aria-label="Stop focus session" className="max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-1rem)] overflow-y-auto">
             <div className="flex flex-col gap-3">
               <label className="flex flex-col gap-1.5 text-[13px] font-medium text-fg-muted" htmlFor="focusStopNote">
                 <span className="inline-flex items-center gap-1"><Pencil className="h-3.5 w-3.5" aria-hidden />Note (optional)</span>
@@ -78,9 +83,22 @@ export function FocusTimerWidget() {
               {session.taskId && (
                 <Checkbox id="focusCompleteTask" label="Mark task complete" checked={completeTask} onChange={(e) => setCompleteTask(e.target.checked)} disabled={busy} />
               )}
-              <Button size="sm" variant="primary" onClick={confirmStop} disabled={busy}>
+              {failed && (
+                <div role="alert" className="rounded-md border border-critical/25 bg-critical/5 p-3 text-sm text-critical">
+                  <p className="font-medium">{rejected ? 'Session still active' : 'Could not confirm the stop'}</p>
+                  <p className="mt-1 wrap-anywhere">
+                    {rejected && typeof message === 'string' && message.trim() ? message : 'Check your connection and try again.'}
+                  </p>
+                </div>
+              )}
+              {canStopSeparately && (
+                <Button size="sm" variant="primary" onClick={() => confirmStop(false)} disabled={busy}>
+                  Stop without completing
+                </Button>
+              )}
+              <Button size="sm" variant={canStopSeparately ? 'secondary' : 'primary'} onClick={() => confirmStop(completeTask)} disabled={busy}>
                 <Check className="h-3.5 w-3.5" aria-hidden />
-                {stopSession.isPending ? 'Stopping...' : 'Stop session'}
+                {stopSession.isPending ? 'Stopping...' : canStopSeparately ? 'Retry completion' : 'Stop session'}
               </Button>
             </div>
           </PopoverContent>

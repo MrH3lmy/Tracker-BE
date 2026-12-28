@@ -43,14 +43,13 @@ public class PlanningService {
     public TaskService.TodayView getTodayView() {
         Long userId = currentUserService.requireUserId();
         LocalDate today = LocalDate.now();
-        List<Task> overdue = taskRepository.findOverdueTasks(userId, today.minusDays(1), Status.DONE).stream()
-                .filter(this::isWorkPlanningScope).toList();
-        List<Task> dueToday = taskRepository.findByUserIdAndDueDate(userId, today).stream()
-                .filter(this::isWorkPlanningScope).toList();
         List<Task> active = taskRepository.findByUserId(userId).stream()
+                .filter(task -> !task.isDeleted())
                 .filter(t -> t.getStatus() != Status.DONE && t.getStatus() != Status.CANCELLED)
                 .filter(this::isWorkPlanningScope)
                 .toList();
+        List<Task> overdue = active.stream().filter(t -> t.getDueDate() != null && t.getDueDate().isBefore(today)).toList();
+        List<Task> dueToday = active.stream().filter(t -> today.equals(t.getDueDate())).toList();
         taskService.computeDerivedFieldsBatch(active);
         List<Task> topPriority = active.stream().filter(t -> t.getDueDate() == null || t.getDueDate().isAfter(today))
                 .sorted((a, b) -> Integer.compare(b.getPriorityScore(), a.getPriorityScore())).limit(3).toList();

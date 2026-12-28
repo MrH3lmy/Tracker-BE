@@ -30,10 +30,11 @@ public class PriorityEngine {
         LocalDate today = LocalDate.now();
 
         Integer daysLeft = task.getDueDate() == null ? null : (int) ChronoUnit.DAYS.between(today, task.getDueDate());
-        boolean overdue = daysLeft != null && daysLeft < 0;
-        boolean urgent = daysLeft != null && daysLeft <= get("urgency.days.urgent.threshold", 2);
+        boolean open = !TaskReadinessService.CLOSED_STATUSES.contains(task.getStatus());
+        boolean overdue = open && daysLeft != null && daysLeft < 0;
+        boolean urgent = open && daysLeft != null && daysLeft <= get("urgency.days.urgent.threshold", 2);
 
-        int dueScore = dueDateScore(daysLeft);
+        int dueScore = open ? dueDateScore(daysLeft) : 0;
         int importanceScore = task.isImportant() ? get("importance.weight", 50) : 0;
         int effortPenalty = effortPenalty(task.getEffort());
         int statusPenalty = statusPenalty(task.getStatus());

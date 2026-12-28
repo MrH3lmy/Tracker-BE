@@ -4,9 +4,9 @@ import { formatDateOnlyShort } from '../../lib/dateOnly';
 import { formatEnumLabel } from '../../lib/enumLabels';
 import { taskStatusVariant } from '../tasks/taskStyleUtils';
 import type { TaskRecord } from '../tasks/taskTypes';
-import { taskMatchesSearch } from '../tasks/taskUtils';
-import { Badge, EmptyState, Input, SegmentedControl, Select } from '../ui';
-import { Flag, ListChecks, Search } from '../ui/icons';
+import { formatMinutes, isOverdue, taskMatchesSearch } from '../tasks/taskUtils';
+import { Badge, cn, EmptyState, Input, SegmentedControl, Select } from '../ui';
+import { CalendarDays, ChevronDown, Clock, Flag, ListChecks, Search, Target } from '../ui/icons';
 import { PagedList } from './PagedList';
 import { useSprintChange, type Sprint } from './useSprints';
 
@@ -19,6 +19,36 @@ interface Props {
 }
 
 const isOpen = (task: TaskRecord) => task.status !== 'DONE' && task.status !== 'CANCELLED';
+
+// Native selects clip the selected text to a single line. Mirror the full
+// selection in a wrapping label and retain the native keyboard and touch picker.
+export function SprintPicker({ label, sprints, value, disabled, onChange, allowBacklog }: {
+  label: string;
+  sprints: Sprint[];
+  value?: number;
+  disabled: boolean;
+  onChange: (value: string) => void;
+  allowBacklog?: boolean;
+}) {
+  const selected = sprints.find((item) => item.id === value);
+  const fallback = allowBacklog ? 'Backlog' : 'Select sprint';
+  return (
+    <div className={cn(
+      'relative flex min-h-10 min-w-0 items-center gap-2 rounded-lg border border-line bg-card px-3 py-2 text-[13px] font-medium text-fg sm:min-h-9',
+      'focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/30',
+      disabled ? 'bg-inset text-fg-muted' : 'hover:border-brand/50',
+    )}>
+      <span aria-hidden className={cn('size-2 shrink-0 rounded-full', selected?.state === 'ACTIVE' ? 'bg-positive' : selected ? 'bg-brand' : 'bg-fg-subtle')} />
+      <span aria-hidden className="min-w-0 flex-1 wrap-anywhere">{selected?.name ?? fallback}</span>
+      {!disabled && <ChevronDown className="size-4 shrink-0 text-fg-muted" aria-hidden />}
+      <select aria-label={label} className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-default"
+        value={value ?? ''} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+        {(allowBacklog || !selected) && <option value="" disabled={!allowBacklog}>{fallback}</option>}
+        {sprints.map((item) => <option key={item.id} value={item.id}>{item.name} · {formatEnumLabel(item.state)}</option>)}
+      </select>
+    </div>
+  );
+}
 
 export function SprintTasks({ tasks, sprints, sprint, onPreview, showAssigned }: Props) {
   const [tab, setTab] = useState<'backlog' | 'assigned'>(showAssigned ? 'assigned' : 'backlog');
@@ -69,23 +99,23 @@ export function SprintTasks({ tasks, sprints, sprint, onPreview, showAssigned }:
       onSuccess: () => setNotice(`Moved “${task.title}” to ${target?.name ?? 'the backlog'}.`),
     });
   };
-  const titleClass = 'text-start text-sm font-medium text-fg wrap-anywhere hover:text-brand hover:underline';
+  const titleClass = 'text-start text-[15px] leading-snug font-semibold text-fg wrap-anywhere hover:text-brand hover:underline';
   const label = tab === 'backlog' ? 'Backlog tasks' : 'Assigned tasks';
 
   return (
-    <section aria-label="Task assignments" className="flex min-w-0 flex-col gap-3">
+    <section aria-label="Task assignments" className="@container flex min-w-0 flex-col gap-3 [&>ul]:rounded-xl [&>ul]:shadow-xs">
       <SegmentedControl
         aria-label="Planning list"
         value={tab}
         onValueChange={setTab}
-        className="w-full sm:max-w-sm"
+        className="w-full self-start border border-line bg-inset sm:max-w-sm [&>button]:px-1.5 [&>button]:text-[13px] [&>button[aria-selected=true]]:text-brand"
         options={[
           { value: 'backlog', label: `Backlog (${backlog.length})` },
           { value: 'assigned', label: `${sprint ? 'Sprint tasks' : 'Assigned'} (${assigned.length})` },
         ]}
       />
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_9rem]">
-        <div className="relative col-span-2 sm:col-span-1">
+      <div className="grid grid-cols-2 gap-2 @xl:grid-cols-[minmax(0,1fr)_9rem_9rem] [&_input]:rounded-lg [&_input]:border-line [&_select]:rounded-lg [&_select]:border-line">
+        <div className="relative col-span-2 @xl:col-span-1">
           <Search aria-hidden className="absolute top-2.5 left-3 h-4 w-4 text-fg-subtle" />
           <Input type="search" aria-label="Search planning tasks" className="pl-9" placeholder="Search tasks or #ID" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
@@ -112,28 +142,32 @@ export function SprintTasks({ tasks, sprints, sprint, onPreview, showAssigned }:
       ) : (
         <PagedList key={JSON.stringify([tab, search, filter, sort])} label={label} rows={rows}>
           {(task) => (
-            <li key={task.id} className="flex min-w-0 flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center">
+            <li key={task.id} className="flex min-w-0 flex-col gap-3 px-4 py-3.5 transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-brand-soft/35 @xl:flex-row @xl:items-center @3xl:px-5">
               <div className="min-w-0 flex-1">
                 {onPreview ? (
                   <button type="button" className={titleClass} onClick={() => onPreview(task.id)}>{task.title}</button>
                 ) : (
                   <Link className={titleClass} to={`/tasks/${task.id}`}>{task.title}</Link>
                 )}
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-fg-muted">
-                  <span className="font-mono">#{task.id}</span>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-fg-muted">
+                  <span className="font-medium text-fg-subtle tabular-nums">#{task.id}</span>
                   {task.status && <Badge variant={taskStatusVariant(task.status)}>{formatEnumLabel(task.status)}</Badge>}
                   {task.important && <Badge variant="caution"><Flag className="h-3 w-3" aria-hidden />Important</Badge>}
-                  {task.priorityScore != null && <span>Score {task.priorityScore}</span>}
-                  {task.dueDate && <span>Due {formatDateOnlyShort(task.dueDate)}</span>}
+                  {task.dueDate && <span className={cn('inline-flex items-center gap-1', isOverdue(task) && 'font-medium text-critical')}>
+                    <CalendarDays className="size-3.5" aria-hidden />{isOverdue(task) ? 'Overdue' : 'Due'} {formatDateOnlyShort(task.dueDate)}
+                  </span>}
+                  {task.estimatedMinutes != null && <span className="inline-flex items-center gap-1">
+                    <Clock className="size-3.5" aria-hidden /><span className="sr-only">Estimate </span>{formatMinutes(task.estimatedMinutes)}
+                  </span>}
+                  {task.priorityScore != null && isOpen(task) && <span className="inline-flex items-center gap-1 tabular-nums">
+                    <Target className="size-3.5" aria-hidden />Score {task.priorityScore}
+                  </span>}
                 </div>
               </div>
               {openSprints.length > 0 && (
-                <div className="min-w-0 sm:w-44">
-                  <Select aria-label={`Assign ${task.title}`} value={assignments.get(task.id) ?? ''}
-                    disabled={!isOpen(task) || change.isPending} onChange={(e) => assign(task, e.target.value)}>
-                    <option value="">Backlog</option>
-                    {openSprints.map((item) => <option key={item.id} value={item.id}>{item.name} · {formatEnumLabel(item.state)}</option>)}
-                  </Select>
+                <div className="min-w-0 @xl:w-52 @3xl:w-64">
+                  <SprintPicker allowBacklog label={`Assign ${task.title}`} sprints={openSprints} value={assignments.get(task.id)}
+                    disabled={!isOpen(task) || change.isPending} onChange={(value) => assign(task, value)} />
                 </div>
               )}
             </li>

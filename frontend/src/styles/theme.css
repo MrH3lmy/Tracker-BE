@@ -47,7 +47,7 @@
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --app-canvas: #f8fafc;
+  --app-canvas: #f5f7fb;
   --app-card: #ffffff;
   --app-glass: #ffffff;
   --app-inset: #f1f5f9;
@@ -64,9 +64,9 @@
      >= 3:1 on canvas/card/inset. In a flat system the border IS the affordance,
      so this is a separate token, not an alias of --app-line. */
   --app-line-control: #7c8ba1;
-  --app-brand: #2563eb;
-  --app-brand-hover: #1d4ed8;
-  --app-brand-soft: #eff6ff;
+  --app-brand: #4f46e5;
+  --app-brand-hover: #4338ca;
+  --app-brand-soft: #eef2ff;
   --app-brand-fg: #ffffff;
   --app-positive: #15803d;
   --app-positive-soft: #f0fdf4;
@@ -208,7 +208,7 @@
      mobile content inset all derive from one number instead of drifting. */
   --shell-topbar-h: 3.5rem;
   --shell-tabbar-h: 3.75rem;
-  --shell-sidebar-w: 15rem;
+  --shell-sidebar-w: 13.75rem;
   --shell-rail-w: 4.75rem;
 }
 
