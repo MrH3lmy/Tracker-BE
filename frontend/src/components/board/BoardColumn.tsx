@@ -10,6 +10,7 @@ import type { BoardColumnRecord, BoardColumnModel } from './boardTypes';
 import { blockedShare } from './boardUtils';
 
 const CARD_BATCH_SIZE = 50;
+const INITIAL_BOARD_CARDS = 150;
 
 export interface BoardColumnProps {
   model: BoardColumnModel;
@@ -65,17 +66,22 @@ export function BoardColumn({
   const share = blockedShare(counts);
   const sectionRef = useRef<HTMLElement>(null);
   const [batch] = useState(lane?.batch ?? CARD_BATCH_SIZE);
-  const [limit, setLimit] = useState(batch);
+  // Share the initial render across desktop columns. Phones show a single
+  // column and swimlanes already split their own budget across rows.
+  const initialLimit = lane || fullWidth ? batch :
+    Math.max(1, Math.min(batch, Math.floor(INITIAL_BOARD_CARDS / Math.max(1, columns.length))));
+  const [expandedLimit, setExpandedLimit] = useState<number | null>(null);
+  const limit = expandedLimit ?? initialLimit;
   // Only mounted cards participate in dnd-kit. Counts and drop positions still use the full column.
   const visibleTasks = useMemo(() => tasks.slice(0, limit), [tasks, limit]);
   const visibleIds = useMemo(() => visibleTasks.map((task) => task.id), [visibleTasks]);
 
   useLayoutEffect(() => {
     // Continue keyboard navigation at the first revealed task, even when the button disappears.
-    if (limit === batch) return;
-    const firstNewCard = sectionRef.current?.getElementsByTagName('article')[limit - batch];
+    if (expandedLimit === null) return;
+    const firstNewCard = sectionRef.current?.getElementsByTagName('article')[expandedLimit - batch];
     firstNewCard?.querySelector('a')?.focus();
-  }, [batch, limit]);
+  }, [batch, expandedLimit]);
 
   return (
     <section
@@ -187,7 +193,7 @@ export function BoardColumn({
         {visibleTasks.length < tasks.length && (
           <Button
             disabled={dragActive}
-            onClick={() => setLimit((current) => current + batch)}
+            onClick={() => setExpandedLimit(limit + batch)}
             aria-label={`Show more tasks in ${column.name}, ${visibleTasks.length} of ${counts.total} shown`}
           >
             Show more ({visibleTasks.length} of {counts.total})

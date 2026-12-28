@@ -52,7 +52,7 @@ const TASKS: TaskRecord[] = [
 
 const moveCalls: { url: string; body: unknown }[] = [];
 
-function mockFetch(tasks = TASKS) {
+function mockFetch(tasks = TASKS, columns = COLUMNS) {
   moveCalls.length = 0;
   vi.stubGlobal(
     'fetch',
@@ -70,7 +70,7 @@ function mockFetch(tasks = TASKS) {
         moveCalls.push({ url, body: JSON.parse(String(init.body)) });
         return json(tasks[0]);
       }
-      if (url.includes('/board-columns')) return json(COLUMNS);
+      if (url.includes('/board-columns')) return json(columns);
       if (url.endsWith('/boards')) return json([
         { id: 8, name: 'Release', projectIds: [7, 9], favorite: true,
           columns: [{ status: 'IN_PROGRESS', name: 'Building' }, { status: 'NOT_STARTED', name: 'Queue' }] },
@@ -128,10 +128,10 @@ function LocationProbe() {
 }
 
 function renderBoard(
-  options: { multiColumn?: boolean; entry?: string; entries?: string[]; tasks?: TaskRecord[] } = {},
+  options: { multiColumn?: boolean; entry?: string; entries?: string[]; tasks?: TaskRecord[]; columns?: typeof COLUMNS } = {},
 ) {
   const { multiColumn = true, entry = '/tasks/board', entries = [entry] } = options;
-  mockFetch(options.tasks);
+  mockFetch(options.tasks, options.columns);
   setViewport(multiColumn);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -289,6 +289,25 @@ describe('BoardPage - large columns', () => {
     position,
     blocked: position === 102,
   }));
+
+  const sevenColumns = COLUMNS.concat(['BACKLOG', 'WAITING', 'BLOCKED', 'CANCELLED'].map((status, i) => ({
+    id: i + 4, name: status, status, position: i + 3,
+  })));
+
+  it('shares the first render across seven columns and focuses the first newly revealed card', async () => {
+    renderBoard({ columns: sevenColumns, tasks: work });
+    const todo = await screen.findByRole('region', { name: 'To do column, 103 tasks' });
+    expect(todo.querySelectorAll('article')).toHaveLength(21);
+    fireEvent.click(within(todo).getByText('Show more (21 of 103)'));
+    expect(todo.querySelectorAll('article')).toHaveLength(71);
+    expect(within(todo).getByTitle('Work item 22').closest('a')).toHaveFocus();
+  });
+
+  it('keeps the full first batch on phones with only one mounted column', async () => {
+    renderBoard({ columns: sevenColumns, tasks: work, multiColumn: false });
+    const todo = await screen.findByRole('region', { name: 'To do column, 103 tasks' });
+    expect(todo.querySelectorAll('article')).toHaveLength(50);
+  });
 
   it('reveals sorted batches of 50 independently, counts hidden blockers and resets after a focus change', async () => {
     const other = work.slice(0, 51).map((task) => ({
