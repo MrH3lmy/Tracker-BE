@@ -9,7 +9,7 @@ const destinations = new Map([
 ]);
 
 function destination(path: string) {
-  const [pathname] = path.split(/[?#]/, 1);
+  const pathname = path.split(/[?#]/, 1)[0].replace(/\/+$/, '').toLowerCase();
   return /^\/tasks\/projects\/[1-9]\d*$/.test(pathname) ? 'Project' : destinations.get(pathname);
 }
 
@@ -35,7 +35,7 @@ export function useTaskOrigin() {
   const path = pathname + search + hash;
   if (destination(path)) return { taskOrigin: { owner, path, depth: 1 } };
   const previous = readOrigin(state, owner);
-  return previous && /^\/tasks\/\d+$/.test(pathname)
+  return previous && /^\/tasks\/\d+\/*$/i.test(pathname)
     ? { taskOrigin: { ...previous, depth: previous.depth + 1 } }
     : null;
 }

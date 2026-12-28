@@ -283,3 +283,26 @@ it('returns to the same page after preview, then starts a new search on the firs
   await user.type(screen.getByLabelText('Search planning tasks'), 'Review');
   expect(screen.getByRole('button', { name: 'Review 1' })).toBeInTheDocument();
 });
+
+it('retains controls in this workspace when session storage is blocked', async () => {
+  const client = new QueryClient();
+  const user = userEvent.setup();
+  const blocked = () => { throw new Error('Storage unavailable'); };
+  const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
+  const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+  try {
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/tasks/board?board=1']}><StoredBacklog owner={7} /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByLabelText('Search planning tasks'), 'launch');
+    await user.click(screen.getByText('Second board'));
+    expect(screen.getByLabelText('Search planning tasks')).toHaveValue('');
+    await user.click(screen.getByText('First board'));
+    expect(screen.getByLabelText('Search planning tasks')).toHaveValue('launch');
+  } finally {
+    read.mockRestore();
+    write.mockRestore();
+  }
+});

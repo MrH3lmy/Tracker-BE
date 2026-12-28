@@ -90,11 +90,11 @@ it('opens a task in a different month and returns to that month with the origina
 });
 
 it('retains the week anchor and carries it to Day, where Cancel keeps the focus and next date', async () => {
-  const user = setup('/calendar/week?date=2028-02-22');
+  const user = setup('/calendar/week/?date=2028-02-22');
   await user.click(screen.getByRole('button', { name: 'Next' }));
   await user.click(await screen.findByRole('button', { name: /Ship changes/ }));
   await user.click(screen.getByRole('link', { name: 'Back to Week' }));
-  expect(screen.getByTestId('position')).toHaveTextContent('/calendar/week?date=' + date);
+  expect(screen.getByTestId('position')).toHaveTextContent('/calendar/week/?date=' + date);
   await user.click(screen.getByRole('link', { name: 'Day' }));
   await user.click(screen.getByRole('button', { name: 'Next day' }));
   await user.click(screen.getByRole('tab', { name: 'Work' }));

@@ -159,7 +159,7 @@ export function TaskDetailPage() {
           if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
           event.preventDefault();
           back.goBack();
-        }
+        }}
         className="inline-flex min-h-8 w-fit items-center gap-1 rounded-md text-sm font-medium text-fg-muted transition-colors duration-(--duration-fast) hover:text-fg"
       >
         <ChevronLeft className="h-4 w-4" aria-hidden />

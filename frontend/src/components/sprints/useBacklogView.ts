@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 
 export interface BacklogView {
   tab: 'assigned' | 'backlog';
@@ -8,6 +8,10 @@ export interface BacklogView {
   sort: string;
   page: number;
 }
+
+// The app creates a fresh client per account. If storage is blocked, keep
+// controls for the lifetime of that client, independent of query expiry.
+const fallback = new WeakMap<QueryClient, Map<string, BacklogView>>();
 
 function parseView(raw: unknown, defaults: BacklogView): BacklogView {
   if (!raw || typeof raw !== 'object') return defaults;
@@ -29,8 +33,8 @@ export function useBacklogView(scope: string, authenticated: boolean, assigned: 
     tab: assigned ? 'assigned' : 'backlog', filter: '', sort: 'priority', search: '', page: 0,
   };
   const [view, setView] = useState(() => {
-    const cached = client.getQueryData(['backlog-view', scope]);
-    if (cached) return parseView(cached, defaults);
+    const cached = fallback.get(client)?.get(scope);
+    if (cached) return cached;
     if (authenticated) {
       try {
         const raw = sessionStorage.getItem(scope);
@@ -41,11 +45,16 @@ export function useBacklogView(scope: string, authenticated: boolean, assigned: 
   });
 
   useEffect(() => {
-    client.setQueryData(['backlog-view', scope], view);
-    if (!authenticated) return;
-    try {
-      sessionStorage.setItem(scope, JSON.stringify(view));
-    } catch { /* Storage can be disabled. Reopening still works in memory. */ }
+    if (authenticated) {
+      try {
+        sessionStorage.setItem(scope, JSON.stringify(view));
+        fallback.get(client)?.delete(scope);
+        return;
+      } catch { /* Some browsers disable storage or limit the available space. */ }
+    }
+    const views = fallback.get(client) ?? new Map<string, BacklogView>();
+    views.set(scope, view);
+    fallback.set(client, views);
   }, [authenticated, client, scope, view]);
 
   const update = (changes: Partial<BacklogView>) => {

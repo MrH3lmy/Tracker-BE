@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../ui';
 
 interface Props<T> {
@@ -16,6 +16,11 @@ export function PagedList<T>({ rows, label, children, page: controlledPage, onPa
   const list = useRef<HTMLUListElement>(null);
   const last = Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1);
   const page = Math.min(controlledPage ?? requested, last);
+  // Once tasks leave the last page, remember the page that is actually
+  // visible, even if the result set grows again later.
+  useEffect(() => {
+    if (controlledPage != null && controlledPage > last) onPageChange?.(last);
+  }, [controlledPage, last, onPageChange]);
   const start = page * PAGE_SIZE;
   const changePage = (index: number) => {
     if (onPageChange) onPageChange(index);
