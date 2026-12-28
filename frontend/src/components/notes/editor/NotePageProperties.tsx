@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatEnumLabel } from '../../../lib/enumLabels';
 import { NOTE_TYPE_ICON } from '../noteTypeIcons';
@@ -24,6 +23,8 @@ interface NotePagePropertiesProps {
   projects: ProjectRecord[];
   collections: Array<{ id: number; name: string }>;
   tasks: TaskRecord[];
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
   note: NoteRecord | null;
   disabled?: boolean;
 }
@@ -45,10 +46,11 @@ export function NotePageProperties({
   projects,
   collections,
   tasks,
+  isOpen,
+  onOpenChange,
   note,
   disabled,
 }: NotePagePropertiesProps) {
-  const [isOpen, setIsOpen] = useState(false);
   const TypeIcon = NOTE_TYPE_ICON[properties.noteType];
   const projectName = projects.find((project) => String(project.id) === properties.projectId)?.name;
   const collectionName = collections.find((collection) => String(collection.id) === properties.collectionId)?.name;
@@ -58,7 +60,7 @@ export function NotePageProperties({
     <section aria-label="Note properties" className="flex flex-col gap-2">
       <button
         type="button"
-        onClick={() => setIsOpen((current) => !current)}
+        onClick={() => onOpenChange(!isOpen)}
         aria-expanded={isOpen}
         className={cn(
           'group flex min-h-9 w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-1 py-1 text-left text-[13px] text-fg-muted transition-colors duration-(--duration-fast)',
@@ -189,7 +191,7 @@ export function NotePageProperties({
           ) : null}
 
           <div className="sm:col-span-2">
-            <Button size="sm" onClick={() => setIsOpen(false)}>Done</Button>
+            <Button size="sm" onClick={() => onOpenChange(false)}>Done</Button>
           </div>
         </div>
       ) : null}

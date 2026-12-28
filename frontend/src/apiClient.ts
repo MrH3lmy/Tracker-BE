@@ -17,6 +17,8 @@ export interface ApiCallResult<T> {
   ok: boolean;
   error?: ApiErrorMeta;
   rawBody?: string;
+  /** Absent when pagination metadata isn't exposed by the server. */
+  hasNext?: boolean;
   contentType?: string;
 }
 
@@ -33,6 +35,7 @@ interface ApiRequestOptions {
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
 const API_HISTORY_LIMIT = 50;
+const INSPECTOR_BODY_LIMIT = 16_384;
 const apiHistory: ApiCallResult<unknown>[] = [];
 const apiHistoryListeners = new Set<() => void>();
 
@@ -121,8 +124,23 @@ export async function refreshSession(): Promise<RefreshTokenResponseBody | null>
   return refreshAccessToken();
 }
 
-function recordApiCall<T>(result: ApiCallResult<T>): ApiCallResult<T> {
-  apiHistory.unshift(result as ApiCallResult<unknown>);
+function recordApiCall<T>(result: ApiCallResult<T>, responseChars = 0, requestBody?: BodyInit): ApiCallResult<T> {
+  // Only the development inspector consumes this history. Never keep a second cache
+  // of task pages, authentication responses or uploaded files behind the app.
+  if (!import.meta.env.DEV || result.request.url.includes(AUTH_PATH_PREFIX)) return result;
+  const keepPayload = typeof requestBody === 'string' && requestBody.length <= INSPECTOR_BODY_LIMIT;
+  const keepBody = responseChars <= INSPECTOR_BODY_LIMIT;
+  apiHistory.unshift({
+    ...result,
+    request: {
+      method: result.request.method,
+      url: result.request.url,
+      payload: keepPayload ? result.request.payload : undefined,
+    },
+    data: keepBody ? result.data : '[Large response omitted]',
+    rawBody: keepBody ? result.rawBody : undefined,
+    error: result.error && { code: result.error.code, message: result.error.message },
+  });
   if (apiHistory.length > API_HISTORY_LIMIT) apiHistory.length = API_HISTORY_LIMIT;
   apiHistoryListeners.forEach((listener) => listener());
   return result;
@@ -217,6 +235,7 @@ async function apiRequest<T>(method: HttpMethod, path: string, options?: ApiRequ
     const latencyMs = Math.round(performance.now() - startedAt);
     const { data, rawBody, parseError, contentType } = await readResponseBody(response, options?.downloadFileName);
 
+    const hasNext = response.headers.get('X-Has-Next');
     const baseResult: ApiCallResult<T> = {
       status: response.status,
       latencyMs,
@@ -224,7 +243,9 @@ async function apiRequest<T>(method: HttpMethod, path: string, options?: ApiRequ
       request: { method, url, payload: options?.payload },
       outcome: response.ok ? 'success' : 'http_error',
       ok: response.ok,
-      rawBody,
+      // Successful JSON is already available as parsed data in the query cache.
+      rawBody: response.ok && !parseError ? undefined : rawBody,
+      hasNext: hasNext === 'true' ? true : hasNext === 'false' ? false : undefined,
       contentType,
     };
 
@@ -245,7 +266,7 @@ async function apiRequest<T>(method: HttpMethod, path: string, options?: ApiRequ
           message: `Request failed with status ${response.status}.`,
           details: rawBody ? rawBody.slice(0, 500) : undefined,
         },
-      });
+      }, rawBody?.length, options?.body);
     }
 
     if (parseError) {
@@ -254,10 +275,10 @@ async function apiRequest<T>(method: HttpMethod, path: string, options?: ApiRequ
         outcome: 'parse_error',
         ok: false,
         error: parseError,
-      });
+      }, rawBody?.length, options?.body);
     }
 
-    return recordApiCall(baseResult);
+    return recordApiCall(baseResult, rawBody?.length, options?.body);
   } catch (error) {
     const latencyMs = Math.round(performance.now() - startedAt);
     const isAbort = error instanceof DOMException && error.name === 'AbortError';
@@ -311,6 +332,7 @@ function withTaskPage(path: string, page: number): string {
 
 async function fetchAllTaskPages<T>(path: string, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<ApiCallResult<T>> {
   const combined: unknown[] = [];
+  const pageStarts = new Set<number>();
   let page = 0;
   let totalLatencyMs = 0;
 
@@ -328,15 +350,20 @@ async function fetchAllTaskPages<T>(path: string, options?: { signal?: AbortSign
       return result as unknown as ApiCallResult<T>;
     }
 
-    combined.push(...result.data);
-    if (result.data.length < TASK_COMPATIBILITY_PAGE_SIZE) {
+    // A proxy or older endpoint can ignore the page parameter. Don't append the
+    // same full page forever, or report a silently truncated list as complete.
+    const firstId = (result.data[0] as { id?: number } | undefined)?.id;
+    const hasNext = result.hasNext ?? result.data.length >= TASK_COMPATIBILITY_PAGE_SIZE;
+    if (firstId == null ? hasNext : pageStarts.has(firstId)) {
       return {
-        ...result,
-        latencyMs: totalLatencyMs,
-        data: combined as T,
-        rawBody: JSON.stringify(combined),
+        ...result, ok: false, data: null, outcome: 'parse_error', latencyMs: totalLatencyMs,
+        error: { code: 'PARSE_ERROR', message: 'Task pagination made no progress. Refresh the list to try again.' },
       };
     }
+    if (firstId != null) pageStarts.add(firstId);
+    if (!hasNext && page === 0) return result as unknown as ApiCallResult<T>;
+    combined.push(...result.data);
+    if (!hasNext) return { ...result, latencyMs: totalLatencyMs, data: combined as T };
     page += 1;
   }
 }

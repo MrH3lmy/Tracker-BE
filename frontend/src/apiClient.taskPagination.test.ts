@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apiJson, clearAuthTokens } from './apiClient';
+import { apiJson, clearApiHistory, clearAuthTokens, getApiHistory } from './apiClient';
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -11,6 +11,8 @@ function jsonResponse(body: unknown): Response {
 describe('apiClient task pagination compatibility', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    clearApiHistory();
     clearAuthTokens();
   });
 
@@ -34,6 +36,33 @@ describe('apiClient task pagination compatibility', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[0][0])).toContain('page=0&size=500');
     expect(String(fetchMock.mock.calls[1][0])).toContain('page=1&size=500');
+  });
+
+  it('uses the last-page header even for full pages and avoids retaining large response copies', async () => {
+    const page = Array.from({ length: 500 }, (_, id) => ({ id, title: 'x'.repeat(100) }));
+    const response = jsonResponse(page);
+    response.headers.set('X-Has-Next', 'false');
+    const fetchMock = vi.fn().mockResolvedValueOnce(response);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await apiJson('GET', '/api/v1/tasks');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.data).toEqual(page);
+    expect(result.rawBody).toBeUndefined();
+    expect(getApiHistory()[0]?.data).toBe('[Large response omitted]');
+    expect(getApiHistory()[0]?.rawBody).toBeUndefined();
+  });
+
+  it('stops when a server keeps returning the same full page', async () => {
+    const page = Array.from({ length: 500 }, (_, id) => ({ id }));
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(page)).mockResolvedValueOnce(jsonResponse(page));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await apiJson('GET', '/api/v1/tasks');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.ok).toBe(false);
+    expect(result.data).toBeNull();
+    expect(result.error?.message).toContain('no progress');
   });
 
   it('keeps explicit pagination as a single bounded request for new clients', async () => {

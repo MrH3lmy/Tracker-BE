@@ -35,6 +35,7 @@ import { AlertTriangle, ArrowLeft, Loader2 } from '../components/ui/icons';
 const NEW_NOTE_TITLE = 'Untitled';
 
 interface NoteDocument {
+  editRevision: number;
   title: string;
   blocks: EditorBlock[];
   properties: NoteProperties;
@@ -74,7 +75,9 @@ export function NotePage() {
   const noteQuery = useNoteQuery(noteId, !isNew && Number.isFinite(noteId));
   const projectsQuery = useProjectsQuery();
   const collectionsQuery = useNoteCollectionsQuery();
-  const tasksQuery = useTasksQuery('active');
+  const [convertDraft, setConvertDraft] = useState<ConvertTaskDraft | null>(null);
+  const [propertiesOpen, setPropertiesOpen] = useState(false);
+  const tasksQuery = useTasksQuery('active', propertiesOpen || convertDraft !== null);
   const { convertNoteToTask, restoreNoteVersion } = useNoteMutations();
 
   const projects = useMemo<ProjectRecord[]>(
@@ -94,7 +97,6 @@ export function NotePage() {
 
   const [document, setDocument] = useState<NoteDocument | null>(null);
   const [createdNoteId, setCreatedNoteId] = useState<number | null>(null);
-  const [convertDraft, setConvertDraft] = useState<ConvertTaskDraft | null>(null);
   const [isScreenshotHintOpen, setIsScreenshotHintOpen] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const documentRef = useRef<NoteDocument | null>(null);
@@ -118,6 +120,7 @@ export function NotePage() {
     setDocument(
       isNew
         ? {
+            editRevision: 0,
             title: '',
             blocks: [makeBlock('paragraph')],
             properties: {
@@ -129,7 +132,7 @@ export function NotePage() {
               contentType: 'PLAIN_TEXT',
             },
           }
-        : { title: note!.title, blocks: blocksFromNote(note!), properties: propertiesFromNote(note!) },
+        : { editRevision: 0, title: note!.title, blocks: blocksFromNote(note!), properties: propertiesFromNote(note!) },
     );
   }
 
@@ -170,7 +173,9 @@ export function NotePage() {
         // between the library and this page.
         navigate(`/notes/${created.id}${returnTo ? `?return=${encodeURIComponent(returnTo)}` : ''}`, { replace: true });
         const createdIds = serverIdsByBlockKey(snapshot.blocks, created.blocks);
-        setDocument((current) => (current ? { ...current, blocks: applyServerIds(current.blocks, createdIds) } : current));
+        if (createdIds.size > 0) {
+          setDocument((current) => (current ? { ...current, blocks: applyServerIds(current.blocks, createdIds) } : current));
+        }
         return { ok: true };
       }
 
@@ -182,7 +187,9 @@ export function NotePage() {
       // blocks this request actually sent, and merged by client key, so a reorder or insert during
       // the request cannot pin an id onto the wrong block.
       const savedIds = serverIdsByBlockKey(snapshot.blocks, saved.blocks);
-      setDocument((current) => (current ? { ...current, blocks: applyServerIds(current.blocks, savedIds) } : current));
+      if (savedIds.size > 0) {
+        setDocument((current) => (current ? { ...current, blocks: applyServerIds(current.blocks, savedIds) } : current));
+      }
       return { ok: true };
     },
     [effectiveNoteId, navigate, returnTo],
@@ -190,6 +197,7 @@ export function NotePage() {
 
   const { status, errorMessage, flush, retry } = useNoteAutosave<NoteDocument>({
     snapshot: document as NoteDocument,
+    editRevision: document?.editRevision ?? 0,
     save,
     enabled: document !== null,
     // Hydration (and re-hydration after a version restore) establishes the clean baseline instead
@@ -202,8 +210,8 @@ export function NotePage() {
     documentRef.current = document;
   }, [document]);
 
-  const patchDocument = useCallback((patch: Partial<NoteDocument>) => {
-    setDocument((current) => (current ? { ...current, ...patch } : current));
+  const patchDocument = useCallback((patch: Partial<Omit<NoteDocument, 'editRevision'>>) => {
+    setDocument((current) => (current ? { ...current, ...patch, editRevision: current.editRevision + 1 } : current));
   }, []);
 
   /**
@@ -322,6 +330,8 @@ export function NotePage() {
           onChange={(patch) => patchDocument({ properties: { ...document.properties, ...patch } })}
           projects={projects}
           collections={collections}
+          isOpen={propertiesOpen}
+          onOpenChange={setPropertiesOpen}
           tasks={tasks}
           note={note}
         />

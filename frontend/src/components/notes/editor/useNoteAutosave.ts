@@ -9,8 +9,9 @@ export interface AutosaveResult {
 }
 
 interface UseNoteAutosaveOptions<TSnapshot> {
-  /** The current document. Changing this (by value identity) marks the document dirty. */
   snapshot: TSnapshot;
+  /** Changes only for local edits. Server-assigned block IDs also update the snapshot. */
+  editRevision: number;
   /** Performs one save. Must resolve, never throw, for a handled failure. */
   save: (snapshot: TSnapshot, revision: number) => Promise<AutosaveResult>;
   /** Off until the document has actually loaded, so hydration never counts as an edit. */
@@ -52,6 +53,7 @@ const SAVED_BADGE_MS = 2200;
  */
 export function useNoteAutosave<TSnapshot>({
   snapshot,
+  editRevision,
   save,
   enabled,
   baselineKey,
@@ -74,7 +76,7 @@ export function useNoteAutosave<TSnapshot>({
   const timerRef = useRef<number | null>(null);
   const savedBadgeTimerRef = useRef<number | null>(null);
   const isMountedRef = useRef(true);
-  const previousSnapshotRef = useRef(snapshot);
+  const previousEditRevisionRef = useRef(editRevision);
   const enabledRef = useRef(enabled);
   const baselineKeyRef = useRef<string | null>(null);
   /** Resolves when the current request settles, so `flush` can join it instead of skipping. */
@@ -155,16 +157,15 @@ export function useNoteAutosave<TSnapshot>({
     return inFlightPromiseRef.current;
   }, []);
 
-  // A changed snapshot identity is an edit - unless it arrived with a new `baselineKey`, which
-  // means the document was just loaded or reloaded and this snapshot *is* the clean state.
+  // Only user edits schedule a save. Accepting IDs returned by a save must not schedule another.
   useEffect(() => {
     if (!enabled) {
-      previousSnapshotRef.current = snapshot;
+      previousEditRevisionRef.current = editRevision;
       return;
     }
     if (baselineKeyRef.current !== baselineKey) {
       baselineKeyRef.current = baselineKey;
-      previousSnapshotRef.current = snapshot;
+      previousEditRevisionRef.current = editRevision;
       savedRevisionRef.current = revisionRef.current;
       lastSaveFailedRef.current = false;
       setHasUnsavedChanges(false);
@@ -172,8 +173,8 @@ export function useNoteAutosave<TSnapshot>({
       setErrorMessage(undefined);
       return;
     }
-    if (previousSnapshotRef.current === snapshot) return;
-    previousSnapshotRef.current = snapshot;
+    if (previousEditRevisionRef.current === editRevision) return;
+    previousEditRevisionRef.current = editRevision;
 
     revisionRef.current += 1;
     setHasUnsavedChanges(true);
@@ -184,7 +185,7 @@ export function useNoteAutosave<TSnapshot>({
       timerRef.current = null;
       void runSave();
     }, debounceMs);
-  }, [baselineKey, debounceMs, enabled, runSave, snapshot]);
+  }, [baselineKey, debounceMs, editRevision, enabled, runSave]);
 
   /**
    * Saves right now and **waits until the server has the revision that was current when flush was
