@@ -7,9 +7,9 @@ import com.taskpriority.task.api.TaskApiMapper;
 import com.taskpriority.task.application.TodayService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDate;
@@ -30,22 +30,22 @@ class ProjectControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean
+    @MockitoBean
     private ProjectService projectService;
 
-    @MockBean
+    @MockitoBean
     private ProjectApiMapper mapper;
 
-    @MockBean
+    @MockitoBean
     private TaskApiMapper taskApiMapper;
 
-    @MockBean
+    @MockitoBean
     private TodayService todayService;
 
-    @MockBean
+    @MockitoBean
     private NoteService noteService;
 
-    @MockBean
+    @MockitoBean
     private ProjectActivityService activityService;
 
     private Project project() {

@@ -20,7 +20,7 @@ The API supports:
 ## Tech stack
 
 - Java 21
-- Spring Boot 3.3.x
+- Spring Boot 4.1.4
 - Spring Data JPA
 - Flyway migrations
 - PostgreSQL (runtime)

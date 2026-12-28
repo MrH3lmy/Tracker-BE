@@ -9,9 +9,9 @@ import com.taskpriority.task.application.DuplicateDetectionService;
 import com.taskpriority.task.application.TodayService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -29,22 +29,22 @@ class TaskControllerV1ValidationTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean
+    @MockitoBean
     private TaskService taskService;
 
-    @MockBean
+    @MockitoBean
     private TaskApiMapper mapper;
 
-    @MockBean
+    @MockitoBean
     private DuplicateDetectionService duplicateDetectionService;
 
-    @MockBean
+    @MockitoBean
     private BlockerAnalysisService blockerAnalysisService;
 
-    @MockBean
+    @MockitoBean
     private NoteService noteService;
 
-    @MockBean
+    @MockitoBean
     private TodayService todayService;
 
     @Test
