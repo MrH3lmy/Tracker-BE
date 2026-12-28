@@ -6,7 +6,7 @@ This file orients AI assistants working in this repository. For full user-facing
 
 Tracker-BE is a full-stack task-priority tracker:
 
-- **Backend**: Spring Boot 3.3 / Java 21 REST API (`src/main/java/com/taskpriority`) for task CRUD, recurrence, prioritization/matrix views, planning, calendar export, settings, CSV import, and a "sticky notes" subsystem with screenshot attachments and AI-assisted actions.
+- **Backend**: Spring Boot 4.1 / Java 21 REST API (`src/main/java/com/taskpriority`) for task CRUD, recurrence, prioritization/matrix views, planning, calendar export, settings, CSV import, and a "sticky notes" subsystem with screenshot attachments and AI-assisted actions.
 - **Frontend**: Vite + React 19 + TypeScript SPA (`frontend/`) that consumes the backend's `/api/v1/**` REST API.
 
 ## Repository layout
@@ -31,7 +31,7 @@ stop-tracker-docker.sh/.bat      Compose shutdown, including the one-off contain
 
 ## Backend (Spring Boot)
 
-**Stack**: Java 21, Spring Boot 3.3.5, Spring Data JPA, Bean Validation, Flyway, PostgreSQL (runtime), H2 + Testcontainers (tests), springdoc-openapi.
+**Stack**: Java 21, Spring Boot 4.1.4, Spring Data JPA, Bean Validation, Flyway, PostgreSQL (runtime), H2 + Testcontainers (tests), springdoc-openapi.
 
 **No Maven wrapper is checked in** (`mvnw` does not exist in the repo root), even though `README.md` shows `./mvnw` examples. Use plain `mvn`:
 
