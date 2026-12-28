@@ -469,10 +469,12 @@ export function useNoteMutations() {
 
 export function useImportMutations() {
   const qc = useQueryClient();
-  const onSuccess = () => qc.invalidateQueries({ queryKey: ['tasks'] });
+  const onSuccess = (result: ApiCallResult<unknown>) => {
+    if (result.ok) invalidateTaskFamily(qc);
+  };
   return {
-    importCsv: useMutation({ mutationFn: (payload: string) => apiText('POST', '/api/v1/import/csv', payload, 'text/plain'), onSuccess }),
-    importTasks: useMutation({ mutationFn: (payload: unknown) => apiJson('POST', '/api/v1/import/tasks', payload), onSuccess }),
+    importCsv: useMutation({ mutationFn: (payload: string) => apiText<number>('POST', '/api/v1/import/csv', payload, 'text/plain'), onSuccess }),
+    importTasks: useMutation({ mutationFn: (payload: unknown) => apiJson<{ importedCount: number }>('POST', '/api/v1/import/tasks', payload), onSuccess }),
   };
 }
 export const useSaveSettingsMutation = () => {

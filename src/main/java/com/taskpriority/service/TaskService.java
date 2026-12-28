@@ -194,9 +194,7 @@ public class TaskService {
     }
 
     private BoardMovePolicy lockBoardForMove(Long userId) {
-        List<SavedBoardView> views = boardColumnRepository.lockLayoutsForMove(userId);
-        if (views.isEmpty()) boardColumnRepository.findFirstByUserIdOrderByIdAsc(userId);
-        return new BoardMovePolicy(views, taskRepository);
+        return BoardMovePolicy.forUpdate(userId, boardColumnRepository, taskRepository);
     }
 
     private Task lockOwnedTask(Long userId, Long id) {
