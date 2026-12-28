@@ -41,6 +41,7 @@ class FavoriteControllerIntegrationTest {
     private static final String API = "/api/v1/favorites";
     private static final String PROJECT = API + "/projects/{id}";
     private static final String SEARCHES = API + "/searches";
+    private static final String BOARD_SEARCHES = API + "/board-searches";
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
@@ -171,5 +172,102 @@ class FavoriteControllerIntegrationTest {
         assertEquals(0, list().size());
         var lower = pin("x".repeat(500));
         assertNotEquals(lower.get("id"), pin("X".repeat(500)).get("id"));
+    }
+
+    private ResultActions saveBoardSearch(String label, JsonNode filters) throws Exception {
+        var body = mapper.createObjectNode().put("label", label);
+        body.set("filters", filters);
+        return mvc.perform(post(BOARD_SEARCHES).contentType(APPLICATION_JSON).content(body.toString()));
+    }
+
+    @Test
+    void savesCombinedBoardFiltersWithoutChangingBoardStarOrGlobalSearch() throws Exception {
+        var board = board(true);
+        var project = project();
+        var sprint = read(mvc.perform(post("/api/v1/sprints").contentType(APPLICATION_JSON)
+                .content("""
+                        {"name":"Ship","startDate":"2026-01-03","endDate":"2026-01-10"}
+                        """)).andExpect(status().isCreated()));
+        var global = pin("#launch & QA");
+        var filters = mapper.createObjectNode().put("board", board.getId().toString())
+                .put("project", project.getId().toString()).put("status", "IN_PROGRESS")
+                .put("priority", "important").put("tag", "launch").put("q", "#launch & QA")
+                .put("group", "CATEGORY").put("focus", "work").put("sprint", sprint.get("id").asText());
+        var saved = read(saveBoardSearch(" Launch week ", filters).andExpect(status().isCreated()));
+        assertEquals("BOARD_SEARCH", saved.get("kind").asText());
+        assertEquals("Launch week", saved.get("label").asText());
+        assertEquals(filters, saved.get("filters"));
+        assertEquals(saved, read(saveBoardSearch("Launch week", filters).andExpect(status().isCreated())));
+        assertEquals(3, list().size());
+        assertEquals(saved, list().get(2));
+        saveBoardSearch("LAUNCH WEEK", filters.put("tag", "other")).andExpect(status().isBadRequest());
+        mvc.perform(delete(BOARD_SEARCHES + "/{id}", saved.get("id").asLong())).andExpect(status().isNoContent());
+        assertEquals(2, list().size());
+        assertEquals(global, list().get(1));
+    }
+
+    @Test
+    void refusesConflictingNamesEvenWhenAnotherSearchHasTheRequestedFilters() throws Exception {
+        var first = mapper.createObjectNode().put("tag", "one");
+        var second = mapper.createObjectNode().put("tag", "two");
+        var existing = read(saveBoardSearch("First", first).andExpect(status().isCreated()));
+        saveBoardSearch("Second", second).andExpect(status().isCreated());
+        saveBoardSearch("second", first).andExpect(status().isBadRequest());
+        saveBoardSearch("first", second).andExpect(status().isBadRequest());
+        assertEquals(existing, read(saveBoardSearch("Other", first).andExpect(status().isCreated())));
+        assertEquals(2, list().size());
+    }
+
+    @Test
+    void boardSearchesArePrivateAndRejectReferencesToAnotherAccount() throws Exception {
+        var foreignBoard = board(false);
+        var foreignProject = project();
+        var sprint = read(mvc.perform(post("/api/v1/sprints").contentType(APPLICATION_JSON)
+                .content("""
+                        {"name":"Private","startDate":"2026-01-03","endDate":"2026-01-10"}
+                        """)).andExpect(status().isCreated()));
+        var search = read(saveBoardSearch("Private", mapper.createObjectNode().put("q", "secret"))
+                .andExpect(status().isCreated()));
+        login();
+        assertEquals(0, list().size());
+        mvc.perform(delete(BOARD_SEARCHES + "/{id}", search.get("id").asLong())).andExpect(status().isNotFound());
+        saveBoardSearch("Private", mapper.createObjectNode().put("q", "hello").put("board", foreignBoard.getId().toString()))
+                .andExpect(status().isNotFound());
+        saveBoardSearch("Private", mapper.createObjectNode().put("project", foreignProject.getId().toString()))
+                .andExpect(status().isNotFound());
+        saveBoardSearch("Private", mapper.createObjectNode().put("sprint", sprint.get("id").asText()))
+                .andExpect(status().isNotFound());
+        saveBoardSearch("Private", mapper.createObjectNode().put("q", "secret")).andExpect(status().isCreated());
+        assertEquals(1, list().size());
+    }
+
+    @Test
+    void removingAScopeNeverBroadensAPinnedSearch() throws Exception {
+        var board = board(false);
+        var project = project();
+        saveBoardSearch("Target", mapper.createObjectNode().put("board", board.getId().toString())
+                .put("priority", "important")).andExpect(status().isCreated());
+        saveBoardSearch("Website", mapper.createObjectNode().put("project", project.getId().toString()))
+                .andExpect(status().isCreated());
+        var all = read(saveBoardSearch("No project", mapper.createObjectNode().put("project", "none"))
+                .andExpect(status().isCreated()));
+        assertEquals(3, list().size());
+        mvc.perform(delete("/api/v1/boards/{id}", board.getId())).andExpect(status().isNoContent());
+        assertEquals(2, list().size());
+        mvc.perform(delete("/api/v1/projects/{id}", project.getId())).andExpect(status().isNoContent());
+        assertEquals(1, list().size());
+        assertEquals(all, list().get(0));
+    }
+
+    @Test
+    void rejectsInvalidFiltersAndArbitraryDestinations() throws Exception {
+        for (var filters : List.of("{}", "null", "[]", "{\"status\":\"SOMEDAY\"}", "{\"project\":0}",
+                "{\"project\":\"0\"}", "{\"board\":\"1\"}", "{\"group\":\"UNKNOWN\"}", "{\"tag\":null}",
+                "{\"q\":\" \"}", "{\"q\":\"test\",\"card\":\"7\"}", "{\"url\":\"https://example.org\"}")) {
+            saveBoardSearch("Test", mapper.readTree(filters)).andExpect(status().isBadRequest());
+        }
+        saveBoardSearch("   ", mapper.createObjectNode().put("focus", "work")).andExpect(status().isBadRequest());
+        saveBoardSearch("x".repeat(81), mapper.createObjectNode().put("q", "test")).andExpect(status().isBadRequest());
+        assertEquals(0, list().size());
     }
 }

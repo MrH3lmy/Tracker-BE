@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 import static com.taskpriority.model.Status.BACKLOG;
 import static com.taskpriority.model.Status.DONE;
 import static com.taskpriority.model.Status.IN_PROGRESS;
+import static com.taskpriority.model.Status.NOT_STARTED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -208,6 +209,54 @@ class BoardLaneControllerIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.position").value(2000));
         send(post(MOVE, inApi), move(BACKLOG, null, null)).andExpect(status().isOk());
         send(post(MOVE, inWeb), move(IN_PROGRESS, null, null)).andExpect(status().isOk());
+    }
+
+    @Test
+    void groupedLimitCountsEveryMappedStatusAcrossOverlappingBoardsAndAllowsMovesWithinTheGroup() throws Exception {
+        long all = create(BOARDS, board("All"));
+        long api = project("API");
+        long web = project("Web");
+        ObjectNode scoped = board("Delivery", api, web);
+        scoped.putArray("columns").addObject().put("name", "Active").put("status", "IN_PROGRESS").put("wipLimit", 1)
+                .putArray("additionalStatuses").add("NOT_STARTED");
+        long delivery = create(BOARDS, scoped);
+        long first = task("First", NOT_STARTED);
+        long outside = task("Not on this board", IN_PROGRESS);
+        long second = task("Second", BACKLOG);
+        send(post(MOVE, first), move(NOT_STARTED, "PROJECT", String.valueOf(api))).andExpect(status().isOk());
+        send(post(MOVE, second), move(BACKLOG, "PROJECT", String.valueOf(web))).andExpect(status().isOk());
+        send(post(MOVE, second), move(IN_PROGRESS, "EPIC", "Will roll back").put("boardId", all))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message")
+                        .value("WIP limit reached for \"Active\" on \"Delivery\" (1). Move a task out first."));
+        mvc.perform(get(LANES)).andExpect(jsonPath("$").isEmpty());
+        taskDetails(second).andExpect(jsonPath("$.status").value("BACKLOG"));
+
+        send(post(MOVE, first), move(IN_PROGRESS, "PROJECT", String.valueOf(web)).put("boardId", delivery))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.projectId").value(web))
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+        send(patch(TASKS + "/{id}/project", outside), mapper.createObjectNode().put("projectId", api))
+                .andExpect(status().isBadRequest());
+        send(put(TASKS + "/{id}", second), taskInput("Second", NOT_STARTED)).andExpect(status().isBadRequest());
+        mvc.perform(patch(TASKS + "/{id}/status", first).param("status", "NOT_STARTED")).andExpect(status().isOk());
+        send(post(MOVE, first), move(BACKLOG, null, null)).andExpect(status().isOk());
+        send(post(MOVE, second), move(IN_PROGRESS, "EPIC", "Release").put("boardId", delivery))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.position").value(1000));
+    }
+
+    @Test
+    void enteringAnyStatusInAFullSharedColumnIsBlockedEvenOnLegacyCreationAndCompletion() throws Exception {
+        long candidate = task("Candidate", BACKLOG);
+        long active = task("Active", IN_PROGRESS);
+        ObjectNode body = board("Global");
+        body.putArray("columns").addObject().put("name", "Started").put("status", "IN_PROGRESS").put("wipLimit", 1)
+                .putArray("additionalStatuses").add("DONE").add("NOT_STARTED");
+        create(BOARDS, body);
+        send(post(TASKS), taskInput("Start", NOT_STARTED)).andExpect(status().isBadRequest());
+        mvc.perform(patch(TASKS + "/{id}/complete", candidate)).andExpect(status().isBadRequest());
+        mvc.perform(patch(TASKS + "/{id}/complete", active)).andExpect(status().isOk());
+        taskDetails(active).andExpect(jsonPath("$.status").value("DONE"));
+        send(post(TASKS), taskInput("Start", IN_PROGRESS)).andExpect(status().isBadRequest());
+        taskDetails(candidate).andExpect(jsonPath("$.status").value("BACKLOG"));
     }
 
     @Test

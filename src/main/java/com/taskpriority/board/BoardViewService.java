@@ -73,23 +73,30 @@ public class BoardViewService {
             throw new ResourceNotFoundException("One or more selected projects were not found");
         }
 
-        EnumSet<Status> remaining = EnumSet.allOf(Status.class);
+        // Unmapped statuses remain visible on the board, without changing any task records.
+        EnumSet<Status> assigned = EnumSet.noneOf(Status.class);
         List<SavedBoardView.DisplayColumn> columns = new ArrayList<>();
         for (BoardViewRequest.Column column : request.columns()) {
-            Status status;
-            try {
-                status = Status.valueOf(column.status());
-            } catch (IllegalArgumentException ex) {
-                throw new IllegalArgumentException("Unknown board column status", ex);
+            Status status = assign(column.status(), assigned);
+            List<Status> additional = new ArrayList<>();
+            if (column.additionalStatuses() != null) {
+                for (String value : column.additionalStatuses()) additional.add(assign(value, assigned));
             }
-            if (!remaining.remove(status)) {
-                throw new IllegalArgumentException("Duplicate board column status: " + status);
-            }
-            columns.add(new SavedBoardView.DisplayColumn(column.name().strip(), status, column.wipLimit()));
-        }
-        if (!remaining.isEmpty()) {
-            throw new IllegalArgumentException("Missing board column statuses: " + remaining);
+            columns.add(new SavedBoardView.DisplayColumn(column.name().strip(), status, column.wipLimit(), additional));
         }
         return new SavedBoardView.Layout(ids, columns);
+    }
+
+    private static Status assign(String value, EnumSet<Status> assigned) {
+        Status status;
+        try {
+            status = Status.valueOf(value);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Unknown board column status", ex);
+        }
+        if (!assigned.add(status)) {
+            throw new IllegalArgumentException("Duplicate board column status: " + status);
+        }
+        return status;
     }
 }

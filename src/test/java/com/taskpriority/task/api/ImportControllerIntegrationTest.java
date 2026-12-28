@@ -248,6 +248,26 @@ class ImportControllerIntegrationTest {
     }
 
     @Test
+    void mixedStatusBatchCannotOverfillOneGroupedColumn() throws Exception {
+        var grouped = new SavedBoardView.DisplayColumn("Queue", Status.BACKLOG, 1, List.of(Status.NOT_STARTED));
+        views.save(new SavedBoardView(owner, "Inbox", new SavedBoardView.Layout(List.of(), List.of(grouped))));
+        mockMvc.perform(post("/api/v1/import/tasks").contentType(MediaType.APPLICATION_JSON).content("""
+                {"tasks":[{"title":"First"},{"title":"Second","status":"NOT_STARTED"}]}
+                """))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("Queue")));
+        assertThat(tasks.findByUserId(owner)).isEmpty();
+        mockMvc.perform(post("/api/v1/import/tasks").contentType(MediaType.APPLICATION_JSON).content("""
+                {"tasks":[{"title":"First"},{"title":"In another column","status":"IN_PROGRESS"}]}
+                """)).andExpect(status().isOk()).andExpect(jsonPath("$.importedCount").value(2));
+        mockMvc.perform(post("/api/v1/import/tasks").contentType(MediaType.TEXT_PLAIN).content("""
+                title,description,dueDate,status,important,area,effort
+                Second,,,NOT_STARTED,true,WORK,QUICK
+                """))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("Queue")));
+        assertThat(tasks.findByUserId(owner)).hasSize(2);
+    }
+
+    @Test
     void rejectsInvalidOrUnsupportedJsonWithoutPersistingEarlierTasks() throws Exception {
         for (String badRow : List.of("null", "{}", "{\"title\":\" \"}", "{\"title\":123}",
                 "{\"title\":\"A\",\"userId\":1}", "{\"title\":\"A\",\"projectId\":1}",

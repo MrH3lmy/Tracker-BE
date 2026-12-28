@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { TASK_STATUS_VALUES } from '../../validation/taskStatus';
 import { BoardSettingsDialog } from './BoardSettingsDialog';
-import type { BoardView } from './boardViews';
+import type { BoardInput, BoardView } from './boardViews';
 
 const board: BoardView = {
   id: 3, name: 'Rollout', favorite: false, projectIds: [1],
@@ -99,4 +99,56 @@ it('preserves, updates and removes individual work limits', async () => {
   await user.click(screen.getByRole('button', { name: 'Save changes' }));
   expect(onSave.mock.calls[0][0].columns.slice(0, 3).map((column: { wipLimit: number | null }) => column.wipLimit))
     .toEqual([null, 5, 3]);
+});
+
+it('frees a status, groups it with another and changes its default without losing the name or limit', async () => {
+  const { user, onSave } = setup(board);
+  const add = screen.getByRole('button', { name: 'Add column' });
+  expect(add).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Remove Waiting column' }));
+  expect(screen.getByRole('status')).toHaveTextContent('Unmapped · Waiting');
+  expect(screen.getByText(/Unmapped tasks stay visible/)).toBeVisible();
+  expect(add).toBeEnabled();
+  const name = screen.getByLabelText('In progress column name');
+  await user.clear(name);
+  await user.type(name, ' Active ');
+  await user.type(screen.getByLabelText('In progress work limit'), '3');
+  await user.click(screen.getByRole('button', { name: 'Map statuses for In progress' }));
+  const primary = screen.getByLabelText('Default status for In progress');
+  expect(primary).toBeDisabled();
+  expect(screen.queryByLabelText('Include Done')).toBeNull();
+  await user.click(screen.getByRole('checkbox', { name: 'Include Waiting' }));
+  expect(primary).toBeEnabled();
+  expect(add).toBeDisabled();
+  await user.selectOptions(primary, 'WAITING');
+  expect(screen.getByLabelText('Default status for Waiting')).toHaveFocus();
+  expect(screen.getByLabelText('Include In progress')).toBeChecked();
+  await user.click(screen.getByRole('button', { name: 'Move Waiting up' }));
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  const saved = onSave.mock.calls[0][0] as BoardInput;
+  expect(saved.columns).toHaveLength(6);
+  expect(saved.columns[1]).toEqual({ name: 'Active', status: 'WAITING', additionalStatuses: ['IN_PROGRESS'], wipLimit: 3 });
+  expect(saved.projectIds).toEqual([1]);
+});
+
+it('splits a saved mapping into independent columns and prevents removal of the last column', async () => {
+  const { user, onSave } = setup({
+    ...board, columns: [{ status: 'DONE', name: 'Shipped', wipLimit: 8, additionalStatuses: ['BACKLOG', 'WAITING'] }],
+  });
+  expect(screen.getByRole('button', { name: 'Remove Done column' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Map statuses for Done' }));
+  await user.click(screen.getByLabelText('Include Backlog'));
+  const picker = screen.getByRole('combobox', { name: 'Status for new column' });
+  expect(picker).toHaveValue('BACKLOG');
+  await user.selectOptions(picker, 'NOT_STARTED');
+  await user.click(screen.getByRole('button', { name: 'Add column' }));
+  const added = screen.getByLabelText('Not started column name');
+  expect(added).toHaveFocus();
+  await user.clear(added);
+  await user.type(added, 'Someday');
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(onSave.mock.calls[0][0].columns).toEqual([
+    { status: 'DONE', name: 'Shipped', wipLimit: 8, additionalStatuses: ['WAITING'] },
+    { status: 'NOT_STARTED', name: 'Someday' },
+  ]);
 });

@@ -8,6 +8,11 @@ export interface BoardColumnRecord {
   position: number;
   wipLimit?: number | null;
   usage?: number;
+  /** A grouped header has one member per underlying status, default first. */
+  members?: BoardColumnRecord[];
+  /** Individual menu destinations link back to their shared display column. */
+  displayId?: number;
+  unmapped?: boolean;
 }
 
 /** Backend-reported readiness totals for one column. Never derived client-side. */

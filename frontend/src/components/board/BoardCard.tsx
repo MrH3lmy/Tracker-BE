@@ -1,4 +1,6 @@
 import { memo, type ReactNode } from 'react';
+import { formatEnumLabel } from '../../lib/enumLabels';
+import { statusColors } from './statusColors';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
@@ -79,6 +81,7 @@ export const BoardCardShell = memo(function BoardCardShell({
   const overdue = isOverdue(task);
   const streak = task.recurrence?.currentStreak ?? 0;
   const subtaskTotal = task.subtaskCount ?? task.subtaskIds?.length ?? 0;
+  const grouped = columns.some(c => c.displayId != null && c.id === task.boardColumnId);
   const done = task.status === 'DONE';
   const estimate = formatMinutes(task.estimatedMinutes);
   const score = task.priorityScore;
@@ -133,6 +136,12 @@ export const BoardCardShell = memo(function BoardCardShell({
         </div>
       )}
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-fg-muted">
+        {grouped && task.status && (
+          <span className="inline-flex items-center gap-1.5 rounded bg-inset px-1.5 py-0.5 font-medium text-fg-muted">
+            <span className={cn('size-1.5 rounded-full', statusColors[task.status])} aria-hidden />
+            {formatEnumLabel(task.status)}
+          </span>
+        )}
         {task.dueDate && (
           <CardMeta icon={<CalendarDays className="size-3.5" />} label={overdue ? 'Was due' : 'Due'} tone={overdue ? 'critical' : 'subtle'}>
             <time dateTime={task.dueDate}>{formatDateShort(task.dueDate)}</time>

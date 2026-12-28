@@ -109,6 +109,54 @@ class BoardViewControllerIntegrationTest {
     }
 
     @Test
+    void roundTripsGroupedStatusesAndRemovingAPopulatedColumnLeavesTaskRecordsUntouched() throws Exception {
+        provisioning.provisionDefaultBoardForUser(userId);
+        long task = create("/api/v1/tasks", mapper.createObjectNode().put("title", "Test feature").put("status", "IN_PROGRESS"));
+        long board = create(BOARDS, input("Original"));
+        ObjectNode grouped = input("Delivery");
+        ArrayNode columns = grouped.putArray("columns");
+        columns.addObject().put("name", "Building").put("status", "IN_PROGRESS").put("wipLimit", 2)
+                .putArray("additionalStatuses").add("WAITING").add("BLOCKED");
+        columns.addObject().put("name", "Released").put("status", "DONE");
+        send(put(BOARDS + "/{id}", board), grouped).andExpect(status().isOk());
+        assertEquals(columns, list().get(0).get("columns"));
+
+        JsonNode before = read(mvc.perform(get("/api/v1/tasks/{id}", task)).andExpect(status().isOk()));
+        columns.remove(0);
+        send(put(BOARDS + "/{id}", board), grouped).andExpect(status().isOk());
+        assertEquals(columns, list().get(0).get("columns"));
+        JsonNode after = read(mvc.perform(get("/api/v1/tasks/{id}", task)).andExpect(status().isOk()));
+        assertEquals("IN_PROGRESS", after.get("status").asText());
+        assertEquals(before.get("boardColumnId"), after.get("boardColumnId"));
+        assertEquals(before.get("position"), after.get("position"));
+
+        columns.addObject().put("name", "Review").put("status", "WAITING")
+                .putArray("additionalStatuses").add("IN_PROGRESS");
+        send(put(BOARDS + "/{id}", board), grouped).andExpect(status().isOk());
+        assertEquals(columns, list().get(0).get("columns"));
+    }
+
+    @Test
+    void rejectsAmbiguousAndInvalidStatusMappingsWithoutOverwritingSavedLayout() throws Exception {
+        long board = create(BOARDS, input("Original"));
+        ObjectNode grouped = input("Invalid");
+        ArrayNode columns = grouped.putArray("columns");
+        ObjectNode first = columns.addObject().put("name", "Testing").put("status", "IN_PROGRESS");
+        columns.addObject().put("name", "Released").put("status", "DONE");
+        first.putArray("additionalStatuses").add("BLOCKED").add("BLOCKED");
+        invalid(grouped);
+        first.putArray("additionalStatuses").add("IN_PROGRESS");
+        invalid(grouped);
+        first.putArray("additionalStatuses").add("UNKNOWN");
+        invalid(grouped);
+        first.putArray("additionalStatuses").addNull();
+        invalid(grouped);
+        first.putArray("additionalStatuses").add("DONE");
+        send(put(BOARDS + "/{id}", board), grouped).andExpect(status().isBadRequest());
+        assertEquals(input("Original").get("columns"), list().get(0).get("columns"));
+    }
+
+    @Test
     void deletingAViewLeavesWorkflowColumnsAndTaskIntact() throws Exception {
         provisioning.provisionDefaultBoardForUser(userId);
         JsonNode before = read(mvc.perform(get("/api/v1/board-columns")).andExpect(status().isOk()));
@@ -177,7 +225,7 @@ class BoardViewControllerIntegrationTest {
         invalid(layout);
         first.put("status", "UNKNOWN");
         invalid(layout);
-        columns.remove(0);
+        columns.removeAll();
         invalid(layout);
         columns.addNull();
         invalid(layout);

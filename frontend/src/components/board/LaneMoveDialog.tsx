@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import type { TaskRecord } from '../tasks/taskTypes';
 import { Button, Dialog, Field, Input, Select } from '../ui';
 import type { BoardColumnRecord } from './boardTypes';
+import { sameColumn } from './boardViews';
 import { atCapacity, laneValue, LANE_LABELS, type LaneChange, type LaneField, type LaneMetadata } from './swimlanes';
 
 export interface LaneMove {
@@ -29,7 +30,7 @@ export function LaneMoveDialog({ initial, columns, projects, allowUnassigned, me
   const laneChanged = laneValue(field, task, metadata) !== value;
   const projectChange = field === 'PROJECT' && laneChanged;
   const target = columns.find((column) => column.id === columnId);
-  const limitReached = Boolean(target && task.boardColumnId !== columnId && atCapacity(target));
+  const limitReached = Boolean(target && atCapacity(target) && !sameColumn(target, task.boardColumnId, columns));
   const hasDestination = field !== 'PROJECT' || (value == null ? allowUnassigned : projects.has(Number(value)));
   const valid = target && hasDestination && !limitReached && (laneChanged || task.boardColumnId !== columnId);
   const options = field === 'EPIC' || field === 'CATEGORY'
@@ -53,7 +54,7 @@ export function LaneMoveDialog({ initial, columns, projects, allowUnassigned, me
         <Field label="Destination column" htmlFor={id + '-column'}>
           <Select id={id + '-column'} value={columnId} onChange={(event) => setColumnId(Number(event.target.value))}>
             {columns.map((column) => {
-              const full = column.id !== task.boardColumnId && atCapacity(column);
+              const full = atCapacity(column) && !sameColumn(column, task.boardColumnId, columns);
               return <option key={column.id} value={column.id} disabled={full}>{column.name}{full ? ' · Full' : ''}</option>;
             })}
           </Select>

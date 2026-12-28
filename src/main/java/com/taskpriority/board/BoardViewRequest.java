@@ -18,13 +18,15 @@ import java.util.List;
 public record BoardViewRequest(
         @NotBlank @Size(max = 80) String name,
         @NotNull List<@NotNull @Positive Long> projectIds,
-        @NotNull List<@NotNull @Valid Column> columns
+        @NotNull @Size(min = 1, max = 7) List<@NotNull @Valid Column> columns
 ) {
     public record Column(
             @NotBlank @Size(max = 40) String name,
             @NotBlank String status,
-            @Min(1) @Max(9999) @JsonDeserialize(using = WipLimitDeserializer.class) Integer wipLimit
+            @Min(1) @Max(9999) @JsonDeserialize(using = WipLimitDeserializer.class) Integer wipLimit,
+            @Size(max = 6) List<@NotBlank String> additionalStatuses
     ) {
+        public Column(String name, String status, Integer wipLimit) { this(name, status, wipLimit, List.of()); }
         public Column(String name, String status) { this(name, status, null); }
     }
 

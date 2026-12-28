@@ -7,9 +7,10 @@ import com.taskpriority.model.Task;
 import com.taskpriority.repository.BoardColumnRepository;
 import com.taskpriority.repository.TaskRepository;
 
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Predicate;
+import java.util.Set;
 
 /** Evaluates the full saved scopes, independent of the client's visible cards or selected view. */
 public record BoardMovePolicy(List<SavedBoardView> views, TaskRepository tasks) {
@@ -22,8 +23,7 @@ public record BoardMovePolicy(List<SavedBoardView> views, TaskRepository tasks) 
 
     /** The import formats have no project field. Check all valid rows together before inserting any of them. */
     public void checkUnassignedImport(Long userId, Map<Status, Long> additions) {
-        additions.forEach((status, count) -> checkCapacity(userId, null, status, count,
-                view -> includes(view, null), "No tasks were imported. Free up space or reduce the batch."));
+        checkCapacity(userId, null, null, null, additions, "No tasks were imported. Free up space or reduce the batch.");
     }
 
     /** Creation, full task updates and recurring completion can all change a column's count. */
@@ -44,26 +44,31 @@ public record BoardMovePolicy(List<SavedBoardView> views, TaskRepository tasks) 
             }
         }
 
-        // Even a board already over its limit permits reordering or a lane change within that scope.
-        checkCapacity(task.getUserId(), task.getId(), targetStatus, 1,
-                view -> includes(view, targetProjectId)
-                        && (previousStatus != targetStatus || !includes(view, task.getProjectId())),
+        checkCapacity(task.getUserId(), task, previousStatus, targetProjectId, Map.of(targetStatus, 1L),
                 "Move a task out first.");
     }
 
-    private void checkCapacity(Long userId, Long taskId, Status targetStatus, long additions,
-                               Predicate<SavedBoardView> increasesScope, String guidance) {
-        List<TaskRepository.ProjectTotal> totals = null;
+    private void checkCapacity(Long userId, Task task, Status previousStatus, Long targetProjectId,
+                               Map<Status, Long> additions, String guidance) {
+        Long taskId = task == null ? null : task.getId();
+        // Overlapping boards can group statuses differently. Query each affected status at most once.
+        Map<Status, List<TaskRepository.ProjectTotal>> totals = new EnumMap<>(Status.class);
         for (SavedBoardView view : views) {
-            if (!increasesScope.test(view)) continue;
+            if (!includes(view, targetProjectId)) continue;
             for (SavedBoardView.DisplayColumn column : view.getLayout().columns()) {
-                if (column.status() != targetStatus || column.wipLimit() == null) continue;
-                if (totals == null) {
-                    totals = tasks.columnTotalsExcluding(userId, targetStatus, taskId);
-                }
-                long used = totals.stream().filter(total -> includes(view, total.getProjectId()))
+                if (column.wipLimit() == null) continue;
+                Set<Status> statuses = column.statuses();
+                // Reordering, reassignment within the scope and changing between grouped
+                // statuses do not consume a new slot, even if the column is already full.
+                if (task != null && statuses.contains(previousStatus) && includes(view, task.getProjectId())) continue;
+                long incoming = statuses.stream().mapToLong(status -> additions.getOrDefault(status, 0L)).sum();
+                if (incoming == 0) continue;
+                long used = statuses.stream()
+                        .flatMap(status -> totals.computeIfAbsent(status,
+                                key -> tasks.columnTotalsExcluding(userId, key, taskId)).stream())
+                        .filter(total -> includes(view, total.getProjectId()))
                         .mapToLong(TaskRepository.ProjectTotal::getQuantity).sum();
-                if (used + additions > column.wipLimit()) {
+                if (used + incoming > column.wipLimit()) {
                     throw new IllegalArgumentException("WIP limit reached for \"" + column.name()
                             + "\" on \"" + view.getName() + "\" (" + column.wipLimit() + "). " + guidance);
                 }

@@ -10,15 +10,29 @@ import jakarta.persistence.Table;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /** A user's saved filters and presentation settings. Tasks stay in the canonical workflow. */
 @Entity
 @Table(name = "saved_board_views")
 public class SavedBoardView {
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record DisplayColumn(String name, Status status, Integer wipLimit) {
+    /** A drop from another column sets status. Other mapped statuses share the same space and limit. */
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    public record DisplayColumn(String name, Status status, Integer wipLimit, List<Status> additionalStatuses) {
+        public DisplayColumn {
+            // Stored single-status layouts predate this property.
+            additionalStatuses = additionalStatuses == null ? List.of() : List.copyOf(additionalStatuses);
+        }
+        public DisplayColumn(String name, Status status, Integer wipLimit) { this(name, status, wipLimit, List.of()); }
         public DisplayColumn(String name, Status status) { this(name, status, null); }
+
+        public Set<Status> statuses() {
+            EnumSet<Status> statuses = EnumSet.of(status);
+            statuses.addAll(additionalStatuses);
+            return statuses;
+        }
     }
 
     public record Layout(List<Long> projectIds, List<DisplayColumn> columns) {

@@ -61,6 +61,7 @@ function mockFetch(tasks = TASKS, columns = COLUMNS) {
       const json = (data: unknown) =>
         Promise.resolve(new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 
+      if (url.endsWith('/favorites')) return json([]);
       if (url.endsWith('/sprints')) return json([
         { id: 6, name: 'Launch', state: 'PLANNED', startDate: '2027-01-02', endDate: '2027-01-15',
           taskIds: [10, 13], completedTaskIds: [], carriedTaskIds: [], focusMinutes: 0 },
@@ -73,7 +74,9 @@ function mockFetch(tasks = TASKS, columns = COLUMNS) {
       if (url.includes('/board-columns')) return json(columns);
       if (url.endsWith('/boards')) return json([
         { id: 8, name: 'Release', projectIds: [7, 9], favorite: true,
-          columns: [{ status: 'IN_PROGRESS', name: 'Building' }, { status: 'NOT_STARTED', name: 'Queue' }] },
+          columns: [{ status: 'IN_PROGRESS', name: 'Building' }, { status: 'NOT_STARTED', name: 'Queue' }, { status: 'DONE', name: 'Done' }] },
+        { id: 12, name: 'Pipeline', projectIds: [7, 9], favorite: true,
+          columns: [{ status: 'IN_PROGRESS', name: 'Delivery', additionalStatuses: ['NOT_STARTED'], wipLimit: 2 }] },
         { id: 11, name: 'At capacity', projectIds: [7, 9], favorite: false,
           columns: [{ status: 'IN_PROGRESS', name: 'Building', wipLimit: 1 }] },
         { id: 9, name: 'Retired project', projectIds: [50], favorite: false, columns: [] },
@@ -162,6 +165,46 @@ describe('BoardPage - named project boards', () => {
     { ...TASKS[2], title: 'Other project', projectId: 18 },
     { ...TASKS[0], id: 14, title: 'Personal reminder' },
   ];
+
+  it('groups two statuses once and makes work from a removed column recoverable', async () => {
+    const user = userEvent.setup();
+    const done = { ...tasks[0], id: 32, boardColumnId: 3, status: 'DONE' as const, title: 'Finished' };
+    renderBoard({ entry: '/tasks/board?board=12', tasks: [...tasks, done] });
+    const group = await screen.findByRole('region', { name: 'Delivery column, 2 tasks' });
+    expect(within(group).getByText('Not started')).toBeInTheDocument();
+    expect(within(group).getByText('In progress')).toBeInTheDocument();
+    expect(within(group).getByText('Drop to set In progress')).toBeInTheDocument();
+    expect(within(group).getByText('Full 2/2')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Unmapped column, 1 task' })).toHaveTextContent('Finished');
+    expect(screen.getAllByRole('article')).toHaveLength(3);
+    await user.click(screen.getByRole('button', { name: /Move "Finished"/ }));
+    expect(await screen.findByRole('menuitem', { name: /Delivery · Not started/ })).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: /Move "Ship widget/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /Delivery · In progress/ }));
+    await waitFor(() => expect(moveCalls).toHaveLength(1));
+    expect(moveCalls[0].body).toEqual({ status: 'IN_PROGRESS', boardColumnId: 2, position: 1 });
+  });
+
+  it('opens unmapped tasks directly on mobile without losing the board selection', async () => {
+    const user = userEvent.setup();
+    const done = { ...tasks[0], id: 32, boardColumnId: 3, status: 'DONE' as const, title: 'Finished' };
+    renderBoard({ entry: '/tasks/board?board=12', tasks: [...tasks, done], multiColumn: false });
+    await user.click(await screen.findByRole('button', { name: 'Show unmapped tasks' }));
+    expect(await screen.findByRole('region', { name: 'Unmapped column, 1 task' })).toHaveTextContent('Finished');
+    expect(screen.getByTestId('location')).toHaveTextContent('board=12&column=3');
+    expect(screen.queryByRole('button', { name: 'Show unmapped tasks' })).toBeNull();
+  });
+
+  it('restores a filtered secondary status in the right mobile swimlane and counts hidden work', async () => {
+    renderBoard({ entry: '/tasks/board?board=12&group=PROJECT&status=NOT_STARTED', tasks, multiColumn: false });
+    const tab = await screen.findByRole('button', { name: /Delivery.*Drop to set/ });
+    expect(tab).toHaveAttribute('aria-current', 'true');
+    expect(tab).toHaveTextContent('Full 2/2');
+    expect(screen.getByRole('region', { name: 'Widgets, Delivery column, 1 task' })).toHaveTextContent('Ship widget');
+    expect(screen.queryByText('Update listing')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Unmapped/ })).toBeNull();
+  });
 
   it('intersects sprint membership and project scope and retains grouping through preview', async () => {
     const user = userEvent.setup();

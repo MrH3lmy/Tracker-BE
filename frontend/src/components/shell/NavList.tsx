@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { cn } from '../ui';
+import { boardSearchParams } from '../board/boardSearch';
 import { pathMatchesRoute, type NavGroup, type NavItem } from './navigation';
 
 export type NavDensity = 'full' | 'rail';
@@ -82,10 +83,14 @@ export interface NavGroupsProps {
 function activePath(groups: NavGroup[], pathname: string, search: string) {
   const params = new URLSearchParams(search);
   let current = '';
+  const boardQuery = pathname === '/tasks/board' ? boardSearchParams(params).toString() : null;
   for (const group of groups) {
     for (const item of group.items) {
       const [path, query] = item.path.split('?');
       if (!pathMatchesRoute(pathname, path)) continue;
+      // A search must match every saved filter exactly. A board star still
+      // highlights the underlying board when an unsaved filter is applied.
+      if (item.boardSearch && query !== boardQuery) continue;
       if (query && ![...new URLSearchParams(query)].every(([key, value]) => params.get(key)?.trim() === value)) continue;
       if (item.path.length > current.length) current = item.path;
     }
