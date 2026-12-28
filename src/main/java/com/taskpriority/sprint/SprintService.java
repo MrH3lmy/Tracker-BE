@@ -54,7 +54,7 @@ public class SprintService {
     }
 
     public SprintResponse create(SprintRequest request) {
-        Sprint created = sprints.save(new Sprint(lockOwner(), request));
+        Sprint created = sprints.save(Sprint.planned(lockOwner(), request));
         return SprintResponse.from(created, new SprintReport(List.of(), List.of(), List.of(), List.of(), 0));
     }
 

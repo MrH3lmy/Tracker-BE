@@ -50,9 +50,11 @@ public class Sprint {
 
     protected Sprint() {}
 
-    Sprint(Long userId, SprintRequest request) {
-        this.userId = userId;
-        plan(request);
+    static Sprint planned(Long userId, SprintRequest request) {
+        Sprint sprint = new Sprint();
+        sprint.userId = userId;
+        sprint.plan(request);
+        return sprint;
     }
 
     void plan(SprintRequest request) {
