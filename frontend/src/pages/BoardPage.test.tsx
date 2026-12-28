@@ -570,7 +570,7 @@ describe('BoardPage - drag lifecycle', () => {
     return handle;
   }
 
-  it('raises a floating copy of the card while a drag is in flight', async () => {
+  it('keeps the floating card out of keyboard navigation and the accessibility tree', async () => {
     renderBoard();
     await screen.findByRole('article', { name: /Write the migration runbook/ });
 
@@ -578,11 +578,11 @@ describe('BoardPage - drag lifecycle', () => {
 
     await startDrag(/Drag Write the migration runbook/);
 
-    // The overlay is a second copy of the same card: the original stays in the
-    // column as a placeholder, the copy floats under the pointer.
-    await waitFor(() =>
-      expect(screen.getAllByRole('article', { name: /Write the migration runbook/ })).toHaveLength(2),
-    );
+    const copies = await screen.findAllByText('Write the migration runbook');
+    expect(copies).toHaveLength(2);
+    expect(copies.filter(copy => copy.closest('[inert][aria-hidden="true"]'))).toHaveLength(1);
+    expect(screen.getAllByRole('article', { name: /Write the migration runbook/ })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Move "Write the migration runbook"/ })).toHaveLength(1);
   });
 
   it('tears the overlay down again when the drag is cancelled with Escape', async () => {
@@ -591,13 +591,13 @@ describe('BoardPage - drag lifecycle', () => {
 
     await startDrag(/Drag Write the migration runbook/);
     await waitFor(() =>
-      expect(screen.getAllByRole('article', { name: /Write the migration runbook/ })).toHaveLength(2),
+      expect(screen.getAllByText('Write the migration runbook')).toHaveLength(2),
     );
 
     fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' });
 
     await waitFor(() =>
-      expect(screen.getAllByRole('article', { name: /Write the migration runbook/ })).toHaveLength(1),
+      expect(screen.getAllByText('Write the migration runbook')).toHaveLength(1),
     );
     // A cancelled drag is not a move.
     expect(moveCalls).toHaveLength(0);
