@@ -140,9 +140,7 @@ export function BoardPage() {
       (params) => {
         if (next === 'all') params.delete('focus');
         else params.set('focus', next);
-        // A column selected under one filter may hold nothing under the next, so
-        // the column falls back to the first rather than showing a phantom
-        // empty board.
+        // Show the first matching column under the new filter.
         params.delete('column');
       },
       { replace: true },
@@ -257,8 +255,12 @@ export function BoardPage() {
   const hasData = columns.length > 0 && !missing;
 
   const columnIdParam = Number(searchParams.get('column'));
+  // On a phone only one column is visible. Find a matching card after a
+  // filter change, but respect an explicit tab selection even if it is empty.
+  const filtered = focus !== 'all' || sprintId !== null || FILTERS.some(name => filters[name]);
   const activeModel = columnModels.find((model) => model.column.id === columnIdParam)
     ?? columnModels.find((model) => model.column.status === filters.status)
+    ?? (filtered ? columnModels.find((model) => model.counts.total > 0) : undefined)
     ?? columnModels[0];
   const currentColumn = activeModel?.column.id;
   useLayoutEffect(() => {
@@ -387,7 +389,7 @@ export function BoardPage() {
                 updateParams((params) => {
                   if (value) params.set(name, value);
                   else params.delete(name);
-                  if (name === 'status') params.delete('column');
+                  if (!showAllColumns || name === 'status') params.delete('column');
                 }, { replace: true });
               }}
               onClear={clearFilters}

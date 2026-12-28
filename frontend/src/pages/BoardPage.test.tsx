@@ -525,6 +525,20 @@ describe('BoardPage - mobile shows one column at a time', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/tasks/board?status=DONE&focus=work');
   });
 
+  it('reveals a mobile search result in another column and still lets the user select an empty tab', async () => {
+    const user = userEvent.setup();
+    renderBoard({ multiColumn: false, entry: '/tasks/board?column=1' });
+    const tabs = within(await screen.findByRole('navigation', { name: 'Board column' }));
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search board tasks' }), 'runbook');
+    await user.keyboard('{Escape}');
+    expect(await screen.findByRole('article', { name: /Write the migration runbook/ })).toBeVisible();
+    expect(tabs.getByRole('button', { name: /In progress/ })).toHaveAttribute('aria-current', 'true');
+    await user.click(tabs.getByRole('button', { name: /To do/ }));
+    expect(await screen.findByRole('region', { name: 'To do column, 0 tasks' })).toBeVisible();
+    expect(screen.getByTestId('location')).toHaveTextContent('?q=runbook&column=1');
+  });
+
   it('puts the selected column in the URL so back and share both work', async () => {
     const user = userEvent.setup();
     renderBoard({ multiColumn: false });

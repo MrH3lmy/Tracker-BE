@@ -48,8 +48,8 @@ export function BoardPlanning({ tasks, sprintId, onSprintChange, onPreview }: Pr
       {sprints.isError ? (
         <Button onClick={() => void sprints.refetch()} disabled={sprints.isFetching}>Retry sprints</Button>
       ) : (
-        <Button variant="ghost" className="px-2! text-[13px]! max-md:h-10!" onClick={() => setOpen(true)} disabled={!sprints.data}>
-          <ListTodo className="size-4 max-[360px]:hidden" aria-hidden />Backlog
+        <Button variant="ghost" aria-label="Backlog" title="Backlog" className="px-2! text-[13px]! max-md:h-10! max-[375px]:w-10!" onClick={() => setOpen(true)} disabled={!sprints.data}>
+          <ListTodo className="size-4" aria-hidden /><span className="max-[375px]:hidden">Backlog</span>
         </Button>
       )}
       <Link to={plannerLink} aria-label="Sprint planner" title="Sprint planner" className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-fg-muted hover:bg-inset max-md:size-10 max-md:justify-center">
