@@ -1,9 +1,11 @@
 package com.taskpriority.task.api;
 
+import com.taskpriority.board.BoardProvisioningService;
 import com.taskpriority.model.Project;
 import com.taskpriority.model.SavedBoardView;
 import com.taskpriority.model.Status;
 import com.taskpriority.model.Task;
+import com.taskpriority.repository.BoardColumnRepository;
 import com.taskpriority.repository.ProjectRepository;
 import com.taskpriority.repository.SavedBoardViewRepository;
 import com.taskpriority.repository.TaskRepository;
@@ -31,6 +33,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -45,6 +48,8 @@ class ImportControllerIntegrationTest {
     @Autowired SavedBoardViewRepository views;
     @Autowired ProjectRepository projects;
     @Autowired TaskRepository tasks;
+    @Autowired BoardProvisioningService provisioning;
+    @Autowired BoardColumnRepository columns;
     private Long owner;
 
     @BeforeEach
@@ -130,6 +135,63 @@ class ImportControllerIntegrationTest {
         assertThat(imported).extracting(Task::getTitle).containsExactlyInAnyOrder("Title page", "Title", "Only a title");
         assertThat(imported).filteredOn(task -> task.getTitle().equals("Title page"))
                 .extracting(Task::getDescription).containsExactly("Keep commas, please");
+    }
+
+    @Test
+    void legacyImportsKeepTheirOrderOnEditAndParticipateInExplicitMoves() throws Exception {
+        provisioning.provisionDefaultBoardForUser(owner);
+        Long backlog = columns.findFirstByUserIdAndStatusOrderByPositionAsc(owner, Status.BACKLOG).orElseThrow().getId();
+        List<Task> legacy = List.of(new Task("First"), new Task("Second"), new Task("Third"));
+        legacy.forEach(card -> card.setUserId(owner));
+        tasks.saveAll(legacy);
+        mockMvc.perform(put("/api/v1/tasks/{id}", legacy.getFirst().getId()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Edited first"}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.position").value(0))
+                .andExpect(jsonPath("$.boardColumnId").value(backlog));
+        mockMvc.perform(post("/api/v1/board-lanes/{id}/move", legacy.getLast().getId())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"boardColumnId":%d,"position":1}
+                                """.formatted(backlog)))
+                .andExpect(status().isOk());
+        assertThat(tasks.findByUserIdAndStatusOrderByPositionAscIdAsc(owner, Status.BACKLOG))
+                .extracting(Task::getTitle).containsExactly("Edited first", "Third", "Second");
+    }
+
+    @Test
+    void importsAppendToEachWorkflowColumnAndEditingAMiddleCardPreservesOrder() throws Exception {
+        provisioning.provisionDefaultBoardForUser(owner);
+        Long backlog = columns.findFirstByUserIdAndStatusOrderByPositionAsc(owner, Status.BACKLOG).orElseThrow().getId();
+        Long active = columns.findFirstByUserIdAndStatusOrderByPositionAsc(owner, Status.IN_PROGRESS).orElseThrow().getId();
+        mockMvc.perform(post("/api/v1/tasks").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"Existing\"}")).andExpect(status().isCreated());
+        mockMvc.perform(post("/api/v1/import/tasks").contentType(MediaType.APPLICATION_JSON).content("""
+                {"tasks":[{"title":"First"},{"title":"Active","status":"IN_PROGRESS"},{"title":"Second"}]}
+                """)).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/import/csv").contentType(MediaType.TEXT_PLAIN)
+                .content("title\nThird\nFourth")).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/import/tasks").contentType("text/csv").content("""
+                title,description,dueDate,status,important,area,effort
+                Next active,,,IN_PROGRESS,false,WORK,MEDIUM
+                """)).andExpect(status().isOk());
+
+        List<Task> queue = tasks.findByUserIdAndStatusOrderByPositionAscIdAsc(owner, Status.BACKLOG);
+        List<Task> working = tasks.findByUserIdAndStatusOrderByPositionAscIdAsc(owner, Status.IN_PROGRESS);
+        assertThat(queue).extracting(Task::getBoardColumnId).containsOnly(backlog);
+        assertThat(working).extracting(Task::getBoardColumnId).containsOnly(active);
+        assertThat(queue).extracting(Task::getTitle).containsExactly("Existing", "First", "Second", "Third", "Fourth");
+        assertThat(working).extracting(Task::getTitle).containsExactly("Active", "Next active");
+        for (List<Task> cards : List.of(queue, working)) {
+            assertThat(cards).extracting(Task::getPosition).allMatch(p -> p > 0).isSorted().doesNotHaveDuplicates();
+        }
+        Task middle = queue.get(2);
+        mockMvc.perform(put("/api/v1/tasks/{id}", middle.getId()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Edited\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.position").value(middle.getPosition()))
+                .andExpect(jsonPath("$.boardColumnId").value(backlog));
+        assertThat(tasks.findByUserIdAndStatusOrderByPositionAscIdAsc(owner, Status.BACKLOG))
+                .extracting(Task::getTitle).containsExactly("Existing", "First", "Edited", "Third", "Fourth");
     }
 
     @Test

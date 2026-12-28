@@ -122,6 +122,8 @@ Each sprint includes `id`, name, dates, `state` (PLANNED, ACTIVE or CLOSED), `ta
 
 ## Importing tasks
 
+Imports append tasks to each matching workflow column in file order. Editing older imported cards preserves their original order. An explicit move sets their position.
+
 - Send simple CSV with a title and optional description as `text/plain` to `POST /api/v1/import/csv`. The response is the number of imported tasks.
 - For detailed CSV, send `text/plain` or `text/csv` to `POST /api/v1/import/tasks`. The header is `title,description,dueDate,status,important,area,effort`. Invalid rows are reported separately. All valid rows must fit before any of them are saved.
 - The same `/api/v1/import/tasks` endpoint accepts `application/json`. Example payload below. Only `title` is required. Dates use YYYY-MM-DD. Unknown fields or invalid values reject the batch. Successful responses include `importedCount`, `skippedCount` and `validationErrors`.

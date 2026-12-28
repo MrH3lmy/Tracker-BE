@@ -8,6 +8,8 @@ import jakarta.persistence.*;
         @Index(name = "idx_board_columns_status", columnList = "status")
 })
 public class BoardColumn {
+    public static final int TASK_POSITION_STEP = 1000;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

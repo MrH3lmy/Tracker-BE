@@ -34,7 +34,7 @@ import java.util.stream.Collectors;
 
 @Service
 public class TaskService {
-    private static final int POSITION_STEP = 1000;
+    private static final int POSITION_STEP = BoardColumn.TASK_POSITION_STEP;
 
     private final TaskRepository taskRepository;
     private final TaskDependencyRepository taskDependencyRepository;
@@ -86,7 +86,9 @@ public class TaskService {
         }
         recurrenceService.applyRecurrenceDefaults(task);
         alignBoardColumn(task);
-        if (task.getPosition() <= 0) {
+        // Older imports share position zero and are ordered by ID. Editing a title must
+        // keep that order until an explicit board move renumbers the destination.
+        if (task.getPosition() < 0 || (isCreate && task.getPosition() == 0)) {
             task.setPosition(nextPosition(task.getBoardColumnId(), task.getStatus()));
         }
         computeDerivedFields(task);
@@ -501,7 +503,7 @@ public class TaskService {
     private List<Task> tasksForColumn(Long boardColumnId, Status status) {
         Long userId = currentUserService.requireUserId();
         if (boardColumnId != null) {
-            return taskRepository.findByUserIdAndBoardColumnIdOrderByPositionAscIdAsc(userId, boardColumnId);
+            return taskRepository.findTasksForBoardColumn(userId, boardColumnId, status);
         }
         return taskRepository.findByUserIdAndStatusOrderByPositionAscIdAsc(userId, status);
     }
