@@ -1,5 +1,12 @@
 package com.taskpriority.task.api;
 
+import com.taskpriority.model.Project;
+import com.taskpriority.model.SavedBoardView;
+import com.taskpriority.model.Status;
+import com.taskpriority.model.Task;
+import com.taskpriority.repository.ProjectRepository;
+import com.taskpriority.repository.SavedBoardViewRepository;
+import com.taskpriority.repository.TaskRepository;
 import com.taskpriority.repository.UserRepository;
 import com.taskpriority.support.TestAuthSupport;
 import org.junit.jupiter.api.BeforeEach;
@@ -8,34 +15,41 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * ImportController takes the raw request body as a plain String (@RequestBody String csv) for
- * both endpoints, so there is no JSON/type binding to fail and no single-resource-by-id lookup
- * -- there is no reachable 400 or 404 case here. ImportService.importTasksCsv reports malformed
- * rows/headers as validationErrors inside a 200 response rather than throwing, so that
- * per-row-validation behavior (untested by ApiV1IntegrationTest's single-good-row case) is what
- * this class covers instead.
- */
+/** CSV reports invalid rows separately. JSON validation and WIP failures reject the whole batch. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("local-test")
 class ImportControllerIntegrationTest {
     @Autowired MockMvc mockMvc;
     @Autowired UserRepository userRepository;
+    @Autowired SavedBoardViewRepository views;
+    @Autowired ProjectRepository projects;
+    @Autowired TaskRepository tasks;
+    private Long owner;
 
     @BeforeEach
     void loginTestUser() {
-        TestAuthSupport.loginAsNewUser(userRepository);
+        owner = TestAuthSupport.loginAsNewUser(userRepository).getId();
     }
 
     @Test
@@ -50,10 +64,7 @@ class ImportControllerIntegrationTest {
 
     @Test
     void tasksImportReportsMissingHeaderAsValidationError() throws Exception {
-        // A truly empty body (Content-Length: 0) is treated by Spring as a missing @RequestBody
-        // and never reaches the controller (surfaces as 500) - a single blank line is the
-        // smallest non-empty payload that actually exercises ImportService's own
-        // "header is required" branch.
+        // Send whitespace so the request reaches the CSV parser's missing-header branch.
         mockMvc.perform(post("/api/v1/import/tasks").contentType(MediaType.TEXT_PLAIN).content(" "))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.importedCount").value(0))
@@ -109,5 +120,139 @@ class ImportControllerIntegrationTest {
         mockMvc.perform(get("/api/v1/tasks"))
                 .andExpect(jsonPath("$[*].title", hasItem("First imported")))
                 .andExpect(jsonPath("$[*].title", hasItem("Second imported")));
+    }
+    @Test
+    void simpleCsvPreservesDescriptionsAndSkipsOnlyTheHeader() throws Exception {
+        mockMvc.perform(post("/api/v1/import/csv").contentType("text/csv")
+                        .content("title,description\nTitle page,\"Keep commas, please\"\nTitle\nOnly a title\n"))
+                .andExpect(status().isOk()).andExpect(content().string("3"));
+        List<Task> imported = tasks.findByUserId(owner);
+        assertThat(imported).extracting(Task::getTitle).containsExactlyInAnyOrder("Title page", "Title", "Only a title");
+        assertThat(imported).filteredOn(task -> task.getTitle().equals("Title page"))
+                .extracting(Task::getDescription).containsExactly("Keep commas, please");
+    }
+
+    @Test
+    void simpleCsvChecksAllOverlappingLimitsAndRollsBackTheBatch() throws Exception {
+        limit("Broad", Status.BACKLOG, 20);
+        limit("Tight", Status.BACKLOG, 2);
+        mockMvc.perform(post("/api/v1/import/csv").contentType(MediaType.TEXT_PLAIN).content("title\nExisting"))
+                .andExpect(status().isOk()).andExpect(content().string("1"));
+        mockMvc.perform(post("/api/v1/import/csv").contentType(MediaType.TEXT_PLAIN).content("title\nFirst\nSecond"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("Tight")))
+                .andExpect(jsonPath("$.message").value(containsString("No tasks were imported")));
+        assertThat(tasks.findByUserId(owner)).extracting(Task::getTitle).containsExactly("Existing");
+    }
+
+    @Test
+    void detailedCsvCountsOnlyValidRowsAndRejectsAllStatusesWhenOneWouldOverflow() throws Exception {
+        limit("Release", Status.IN_PROGRESS, 1);
+        String header = "title,description,dueDate,status,important,area,effort\n";
+        String csv = header + "Fits,,,BACKLOG,false,WORK,MEDIUM\n"
+                + "One,,,IN_PROGRESS,true,WORK,MEDIUM\nTwo,,,IN_PROGRESS,false,WORK,MEDIUM";
+        mockMvc.perform(post("/api/v1/import/tasks").contentType("text/csv").content(csv))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("Release")));
+        assertThat(tasks.findByUserId(owner)).isEmpty();
+        mockMvc.perform(post("/api/v1/import/tasks").contentType(MediaType.TEXT_PLAIN)
+                        .content(header + "One,,,IN_PROGRESS,true,WORK,MEDIUM\nInvalid,,,IN_PROGRESS,true,UNKNOWN,MEDIUM"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.importedCount").value(1))
+                .andExpect(jsonPath("$.skippedCount").value(1));
+        assertThat(tasks.findByUserId(owner)).extracting(Task::getTitle).containsExactly("One");
+    }
+
+    @Test
+    void jsonMapsOptionalFieldsAndChecksTheSameLimitsAsCsv() throws Exception {
+        limit("Pipeline", Status.IN_PROGRESS, 1);
+        mockMvc.perform(post("/api/v1/import/tasks").contentType(MediaType.APPLICATION_JSON).content("""
+                {"tasks":[{"title":"Simple"},{"title":"Review","description":"Check the API","dueDate":"2026-12-20",
+                   "status":"IN_PROGRESS","important":true,"area":"WORK","effort":"QUICK"}]}
+                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.importedCount").value(2))
+                .andExpect(jsonPath("$.skippedCount").value(0)).andExpect(jsonPath("$.validationErrors").isEmpty());
+        List<Task> imported = tasks.findByUserId(owner);
+        assertThat(imported).filteredOn(task -> task.getTitle().equals("Simple"))
+                .extracting(Task::getStatus).containsExactly(Status.BACKLOG);
+        Task review = imported.stream().filter(task -> task.getTitle().equals("Review")).findFirst().orElseThrow();
+        assertThat(review.getDescription()).isEqualTo("Check the API");
+        assertThat(review.getDueDate()).isEqualTo("2026-12-20");
+        assertThat(review.isImportant()).isTrue();
+        assertThat(review.getArea().name()).isEqualTo("WORK");
+        assertThat(review.getEffort().name()).isEqualTo("QUICK");
+        mockMvc.perform(post("/api/v1/import/tasks").contentType(MediaType.APPLICATION_JSON).content("""
+                {"tasks":[{"title":"Would fit"},{"title":"Would exceed","status":"IN_PROGRESS"}]}
+                """))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("Pipeline")));
+        assertThat(tasks.findByUserId(owner)).hasSize(2);
+    }
+
+    @Test
+    void rejectsInvalidOrUnsupportedJsonWithoutPersistingEarlierTasks() throws Exception {
+        for (String badRow : List.of("null", "{}", "{\"title\":\" \"}", "{\"title\":123}",
+                "{\"title\":\"A\",\"userId\":1}", "{\"title\":\"A\",\"projectId\":1}",
+                "{\"title\":\"A\",\"description\":true}", "{\"title\":\"A\",\"status\":1}",
+                "{\"title\":\"A\",\"important\":\"true\"}", "{\"title\":\"A\",\"status\":\"UNKNOWN\"}",
+                "{\"title\":\"A\",\"dueDate\":\"2026-02-31\"}")) {
+            mockMvc.perform(post("/api/v1/import/tasks").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"tasks\":[{\"title\":\"Valid\"}," + badRow + "]}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").isNotEmpty());
+        }
+        for (String badBody : List.of("{", "{}", "{\"tasks\":[]}", "{\"tasks\":[{\"title\":\"Valid\"}],\"extra\":true}")) {
+            mockMvc.perform(post("/api/v1/import/tasks").contentType(MediaType.APPLICATION_JSON).content(badBody))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").isNotEmpty());
+        }
+        assertThat(tasks.findByUserId(owner)).isEmpty();
+    }
+
+    @Test
+    void unassignedRowsIgnoreOtherOwnersAndProjectOnlyScopesAndRequireLogin() throws Exception {
+        Long foreignOwner = owner;
+        limit("Private", Status.BACKLOG, 1);
+        loginTestUser();
+        Project project = new Project("Scoped");
+        project.setUserId(owner);
+        project.setOwnerUserId(owner);
+        limit("Project only", Status.BACKLOG, 1, projects.save(project).getId());
+        String body = "{\"tasks\":[{\"title\":\"One\"},{\"title\":\"Two\"}]}";
+        mockMvc.perform(post("/api/v1/import/tasks").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.importedCount").value(2));
+        assertThat(tasks.findByUserId(foreignOwner)).isEmpty();
+        TestSecurityContextHolder.clearContext();
+        mockMvc.perform(post("/api/v1/import/tasks").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/import/csv").contentType(MediaType.TEXT_PLAIN).content("title\nPrivate"))
+                .andExpect(status().isUnauthorized());
+        assertThat(tasks.findByUserId(owner)).hasSize(2);
+    }
+
+    @Test
+    void importAndOrdinaryCreationCannotBothTakeTheLastSlot() throws Exception {
+        limit("Shared", Status.BACKLOG, 1);
+        Authentication auth = TestSecurityContextHolder.getContext().getAuthentication();
+        CyclicBarrier ready = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var csv = pool.submit(() -> attempt(ready, auth, "/api/v1/import/csv", MediaType.TEXT_PLAIN, "title\nImported"));
+            var task = pool.submit(() -> attempt(ready, auth, "/api/v1/tasks", MediaType.APPLICATION_JSON, "{\"title\":\"Direct\"}"));
+            int csvStatus = csv.get(20, TimeUnit.SECONDS);
+            int taskStatus = task.get(20, TimeUnit.SECONDS);
+            assertThat(List.of(csvStatus, taskStatus)).isIn(List.of(200, 400), List.of(400, 201));
+        }
+        assertThat(tasks.findByUserId(owner)).hasSize(1);
+    }
+
+    private int attempt(CyclicBarrier ready, Authentication auth, String path, MediaType type, String body) throws Exception {
+        TestSecurityContextHolder.setAuthentication(auth);
+        try {
+            ready.await(10, TimeUnit.SECONDS);
+            return mockMvc.perform(post(path).contentType(type).content(body)).andReturn().getResponse().getStatus();
+        } finally {
+            TestSecurityContextHolder.clearContext();
+        }
+    }
+
+    private void limit(String name, Status status, int limit, Long... scopedProjects) {
+        List<SavedBoardView.DisplayColumn> columns = Arrays.stream(Status.values())
+                .map(value -> new SavedBoardView.DisplayColumn(value.name(), value, value == status ? limit : null))
+                .toList();
+        views.save(new SavedBoardView(owner, name, new SavedBoardView.Layout(List.of(scopedProjects), columns)));
     }
 }

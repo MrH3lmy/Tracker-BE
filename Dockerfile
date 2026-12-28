@@ -12,8 +12,9 @@ RUN mvn -q -DskipTests clean package
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 
-# curl is needed for the HEALTHCHECK below; the base JRE image doesn't include it.
+# Pick up Ubuntu fixes even between Temurin base image refreshes. curl serves the health check.
 RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 

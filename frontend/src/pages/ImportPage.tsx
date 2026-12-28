@@ -18,6 +18,17 @@ export function ImportPage() {
   const busy = importCsv.isPending || importTasks.isPending;
   const activeMutation = mode === 'csv' ? importCsv : importTasks;
 
+  const result = activeMutation.data;
+  const detail = (result?.data as { message?: unknown } | null)?.message;
+  const count = mode === 'csv' ? importCsv.data?.data : importTasks.data?.data?.importedCount;
+  const errorMessage = result?.status === 400 && typeof detail === 'string'
+    ? detail : 'Could not confirm the import. Check your tasks before retrying.';
+  const changeMode = (next: ImportMode) => {
+    if (busy || next === mode) return;
+    activeMutation.reset();
+    setMode(next);
+  };
+
   const submitTasks = () => {
     if (!tasksValidation.parsed) {
       jsonRef.current?.focus();
@@ -52,7 +63,7 @@ export function ImportPage() {
             <SegmentedControl
               aria-label="Import mode"
               value={mode}
-              onValueChange={setMode}
+              onValueChange={changeMode}
               options={[
                 { value: 'csv', label: 'CSV' },
                 { value: 'json', label: 'JSON tasks' },
@@ -65,12 +76,12 @@ export function ImportPage() {
           <article className={cn('flex flex-col gap-2 rounded-lg border p-4', mode === 'csv' ? 'border-brand bg-brand-soft/40' : 'border-line')}>
             <h4 className="text-sm font-semibold text-fg">CSV import</h4>
             <p className="text-sm text-fg-muted">Use comma-separated rows with a header. A minimal payload starts with <code>title,description</code>, followed by one task per line.</p>
-            <Button size="sm" className="self-start" onClick={() => setMode('csv')} disabled={busy}>Use CSV mode</Button>
+            <Button size="sm" className="self-start" onClick={() => changeMode('csv')} disabled={busy}>Use CSV mode</Button>
           </article>
           <article className={cn('flex flex-col gap-2 rounded-lg border p-4', mode === 'json' ? 'border-brand bg-brand-soft/40' : 'border-line')}>
             <h4 className="text-sm font-semibold text-fg">JSON task import</h4>
             <p className="text-sm text-fg-muted">Send an object with a <code>tasks</code> array. Each task must include a non-empty <code>title</code>.</p>
-            <Button size="sm" className="self-start" onClick={() => setMode('json')} disabled={busy}>Use JSON mode</Button>
+            <Button size="sm" className="self-start" onClick={() => changeMode('json')} disabled={busy}>Use JSON mode</Button>
           </article>
         </div>
 
@@ -78,10 +89,10 @@ export function ImportPage() {
           <div className="flex flex-col gap-4">
             <div className="rounded-lg border border-line bg-inset/30 px-4 py-3">
               <strong className="text-sm font-semibold text-fg">Expected CSV input</strong>
-              <p className="mt-0.5 text-sm text-fg-muted">Include a header row. Supported task fields can be supplied as columns, and blank optional values may be left empty.</p>
+              <p className="mt-0.5 text-sm text-fg-muted">Use a title and optional description. For dates, status, priority, area or effort, use JSON tasks.</p>
             </div>
             <Field label="CSV payload" htmlFor="csvPayload">
-              <Textarea id="csvPayload" value={csvPayload} onChange={(event) => setCsvPayload(event.target.value)} rows={8} className="min-h-0 font-mono text-xs" />
+              <Textarea id="csvPayload" value={csvPayload} disabled={busy} onChange={(event) => { importCsv.reset(); setCsvPayload(event.target.value); }} rows={8} className="min-h-0 font-mono text-xs" />
             </Field>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
               <p className="text-sm text-fg-muted">We'll create one task per row.</p>
@@ -94,10 +105,10 @@ export function ImportPage() {
               <Badge variant={tasksValidation.errors.length > 0 ? 'critical' : 'positive'}>
                 {tasksValidation.errors.length > 0 ? 'Needs attention' : 'Valid'}
               </Badge>
-              <span className="text-sm text-fg-muted">Expected shape: <code>{'{"tasks":[{"title":"Imported Task"}]}'}</code></span>
+              <span className="text-sm text-fg-muted">Example <code>{'{"tasks":[{"title":"Imported Task"}]}'}</code></span>
             </div>
             <Field label="Tasks JSON payload" htmlFor="jsonPayload">
-              <Textarea id="jsonPayload" ref={jsonRef} value={jsonPayload} onChange={(event) => setJsonPayload(event.target.value)} rows={10} className="min-h-0 font-mono text-xs" aria-invalid={tasksValidation.errors.length > 0} />
+              <Textarea id="jsonPayload" ref={jsonRef} value={jsonPayload} disabled={busy} onChange={(event) => { importTasks.reset(); setJsonPayload(event.target.value); }} rows={10} className="min-h-0 font-mono text-xs" aria-invalid={tasksValidation.errors.length > 0} />
             </Field>
             {tasksValidation.errors.map((error) => <p key={error} className="text-sm text-critical" role="status">{error}</p>)}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
@@ -108,7 +119,14 @@ export function ImportPage() {
         )}
 
         <div className="mt-4">
-          <QueryState isLoading={busy} isError={isQueryError(importCsv.data) || isQueryError(importTasks.data)} isEmpty={false} successMessage={(importCsv.data?.ok || importTasks.data?.ok) ? 'Import request completed successfully.' : undefined} />
+          <QueryState
+            isLoading={busy}
+            isError={activeMutation.isError || isQueryError(result)}
+            errorMessage={errorMessage}
+            isEmpty={false}
+            successMessage={result?.ok && typeof count === 'number'
+              ? `Imported ${count} ${count === 1 ? 'task' : 'tasks'}.` : undefined}
+          />
         </div>
       </Card>
     </div>

@@ -67,7 +67,7 @@ The web app opens `/tasks/board?board=42`. Optional parameters include `project`
 
 The board accepts `group=PROJECT`, `PRIORITY`, `EPIC` or `CATEGORY`, and `sprint=<open sprint ID>`. Omit either parameter for an ungrouped board or continuous Kanban. These choices stay in the URL with the board filters and open card.
 
-A saved column can include a numeric `wipLimit` from 1 to 9999. Omit it or use null for unlimited work. Each limit counts every card with the matching status in the saved board’s project scope, including cards hidden by the current filter or sprint. Entering any full scope fails with HTTP 400 and an explanation in `message`. Reordering in place and moving work out remain possible. Ordinary task creates, updates, completion, project changes and column moves use the same checks. CSV imports run separately and can leave a board over its limit.
+A saved column can include a numeric `wipLimit` from 1 to 9999. Omit it or use null for unlimited work. Each limit counts every card with the matching status in the saved board’s project scope, including cards hidden by the current filter or sprint. Entering any full scope fails with HTTP 400 and an explanation in `message`. Reordering in place and moving work out remain possible. Ordinary task creates, updates, completion, project changes and column moves use the same checks. CSV and JSON imports check the entire batch against each applicable limit. A capacity failure returns 400 before any rows are written.
 
 | Method | Path | Result |
 | --- | --- | --- |
@@ -104,3 +104,13 @@ Sprints belong to an account. A task on multiple boards has one current sprint a
 Names are at most 80 characters. Dates use YYYY-MM-DD, with the end on or after the start. Dates do not trigger automatic transitions. Assignment and close require explicit destination fields, even for backlog.
 
 Each sprint includes `id`, name, dates, `state` (PLANNED, ACTIVE or CLOSED), `taskIds`, `completedTaskIds`, `cancelledTaskIds`, `carriedTaskIds` and `focusMinutes`. The planned count reflects current membership until close. Closing freezes that membership and its outcomes. Only unfinished tasks carry forward. Carried work includes tasks returned to backlog. Focus sums actual minutes from completed or abandoned sessions ending while the task belonged to the active sprint. Moving a task later leaves those minutes in their original sprint.
+
+## Importing tasks
+
+- Send simple CSV with a title and optional description as `text/plain` to `POST /api/v1/import/csv`. The response is the number of imported tasks.
+- For detailed CSV, send `text/plain` or `text/csv` to `POST /api/v1/import/tasks`. The header is `title,description,dueDate,status,important,area,effort`. Invalid rows are reported separately. All valid rows must fit before any of them are saved.
+- The same `/api/v1/import/tasks` endpoint accepts `application/json`. Example payload below. Only `title` is required. Dates use YYYY-MM-DD. Unknown fields or invalid values reject the batch. Successful responses include `importedCount`, `skippedCount` and `validationErrors`.
+
+```json
+{"tasks":[{"title":"Check mobile navigation","area":"WORK","important":true,"status":"NOT_STARTED"}]}
+```
