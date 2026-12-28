@@ -38,7 +38,8 @@ function setup(entry: string, state?: unknown, browser = false) {
     }
     if (url.endsWith('/planning/weekly')) return Response.json([{ date, tasks: [task] }]);
     if (url.endsWith('/planning/today')) return Response.json({ dueToday: [task] });
-    if (url.endsWith('/tasks')) return Response.json([task, { ...blocker, status: 'DONE' }]);
+    // The client requests the list in pages even when the result fits in one.
+    if (url.split('?')[0].endsWith('/api/v1/tasks')) return Response.json([task, { ...blocker, status: 'DONE' }]);
     return Response.json([]);
   });
 
