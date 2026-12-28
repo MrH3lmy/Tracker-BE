@@ -107,11 +107,10 @@ export function resolveDrop(
   if (targetColumnId == null || Number.isNaN(targetColumnId)) return null;
 
   const destination = tasksByColumn.get(targetColumnId) ?? [];
-  const isSameColumn = task.boardColumnId === targetColumnId;
-  // Dropping on a column's body means "put it at the end". Within the column it
-  // already occupies, the end is `length - 1`, because the task is counted in
-  // that length and is about to vacate its own slot.
-  const endIndex = isSameColumn ? Math.max(0, destination.length - 1) : destination.length;
+  // Two lanes can share a column. Only subtract a slot when this particular
+  // destination list already contains the card that is about to leave it.
+  const sourceIndex = destination.findIndex((item) => item.id === task.id);
+  const endIndex = sourceIndex < 0 ? destination.length : destination.length - 1;
 
   // Indices are taken against the FULL destination list, not one with the
   // dragged task filtered out. Filtering first is what made a same-column
@@ -123,7 +122,7 @@ export function resolveDrop(
 
   // A drop that changes nothing is not a move: it must not spend a request, an
   // announcement or an undo.
-  if (isSameColumn && destination.findIndex((item) => item.id === task.id) === targetIndex) return null;
+  if (sourceIndex === targetIndex) return null;
 
   return { task, targetColumnId, targetIndex };
 }
