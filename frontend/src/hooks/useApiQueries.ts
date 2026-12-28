@@ -410,7 +410,12 @@ export function useFocusSessionMutations() {
     resumeSession: useMutation({ mutationFn: (id: number) => apiJson<FocusSessionRecord>('PATCH', `/api/v1/focus-sessions/${id}/resume`), onSuccess }),
     stopSession: useMutation({
       mutationFn: ({ id, body }: { id: number; body?: StopFocusSessionPayload }) => apiJson<FocusSessionRecord>('PATCH', `/api/v1/focus-sessions/${id}/stop`, body),
-      onSuccess: () => { onSuccess(); invalidateTaskFamily(qc); },
+      onSuccess: (result) => {
+        // HTTP failures resolve as results. Keep the active session and its draft until a stop succeeds.
+        if (!result.ok) return;
+        onSuccess();
+        invalidateTaskFamily(qc);
+      },
     }),
   };
 }

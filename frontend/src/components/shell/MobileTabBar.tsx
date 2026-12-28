@@ -12,12 +12,12 @@ export interface MobileTabBarProps {
 const tabClassName = ({ isActive }: { isActive: boolean }) =>
   cn(
     // touch-target-size: 44px minimum on every tab.
-    'relative flex min-h-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1 text-[11px] font-medium transition-colors duration-(--duration-fast)',
-    isActive ? 'font-semibold text-brand' : 'text-fg-muted',
+    'flex min-h-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1 text-[11px] transition-colors duration-(--duration-fast)',
+    isActive ? 'font-semibold text-brand' : 'font-medium text-fg-muted',
   );
 
 /**
- * The single navigation mechanism below `lg`.
+ * The single navigation mechanism below `md`.
  *
  * The previous shell ran three at once -- this bar, a full duplicate of the
  * sidebar list rendered inline under the header, and each section's in-page
@@ -59,15 +59,15 @@ export function MobileTabBar({ onOpenMoreSheet, isMoreSheetOpen, onQuickAdd }: M
           <NavLink key={path} to={path} className={tabClassName}>
             {({ isActive }) => (
               <>
-                {/* nav-state-active without relying on colour alone. */}
                 <span
                   aria-hidden
                   className={cn(
-                    'absolute inset-x-2 top-0 h-0.5 rounded-full bg-brand transition-opacity duration-(--duration-fast)',
-                    isActive ? 'opacity-100' : 'opacity-0',
+                    'flex h-7 w-11 items-center justify-center rounded-full transition-colors duration-(--duration-fast)',
+                    isActive && 'bg-brand-soft',
                   )}
-                />
-                <Icon className="h-5 w-5" aria-hidden />
+                >
+                  <Icon className={cn('size-[19px]', isActive ? 'stroke-[2.25]' : 'stroke-[1.75]')} />
+                </span>
                 {label}
               </>
             )}
@@ -79,12 +79,11 @@ export function MobileTabBar({ onOpenMoreSheet, isMoreSheetOpen, onQuickAdd }: M
           onClick={onOpenMoreSheet}
           aria-expanded={isMoreSheetOpen}
           aria-controls="shell-more-sheet"
-          className={cn(
-            'relative flex min-h-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1 text-[11px] font-medium transition-colors duration-(--duration-fast)',
-            isMoreSheetOpen ? 'font-semibold text-brand' : 'text-fg-muted',
-          )}
+          className={tabClassName({ isActive: isMoreSheetOpen })}
         >
-          <MoreHorizontal className="h-5 w-5" aria-hidden />
+          <span aria-hidden className={cn('flex h-7 w-11 items-center justify-center rounded-full', isMoreSheetOpen && 'bg-brand-soft')}>
+            <MoreHorizontal className="size-5" />
+          </span>
           More
         </button>
       </nav>

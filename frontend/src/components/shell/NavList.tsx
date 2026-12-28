@@ -31,9 +31,11 @@ function NavItemLink({ item, isActive, density, onNavigate }: NavItemLinkProps) 
       aria-current={isActive ? 'page' : undefined}
       onClick={onNavigate}
       className={cn(
-        'group relative flex items-center rounded-md text-sm transition-colors duration-(--duration-fast)',
-        // web-target-size / touch-target-size: every nav row clears 44px tall.
-        isRail ? 'min-h-11 flex-col justify-center gap-1 px-1 py-1.5' : 'min-h-11 gap-2.5 px-2.5 py-2',
+        'group relative flex min-h-11 items-center rounded-md text-sm transition-colors duration-(--duration-fast)',
+        // Keep 44px touch targets in the sheet, rail and on touch laptops.
+        isRail
+          ? 'flex-col justify-center gap-1 px-1 py-1.5'
+          : 'gap-2.5 px-2.5 py-1 lg:min-h-8 lg:text-[13px] lg:any-pointer-coarse:min-h-11',
         isActive
           ? 'bg-brand-soft font-semibold text-brand'
           : 'font-medium text-fg-muted hover:bg-inset hover:text-fg',
@@ -44,11 +46,18 @@ function NavItemLink({ item, isActive, density, onNavigate }: NavItemLinkProps) 
         aria-hidden
         className={cn(
           'absolute rounded-full bg-brand transition-opacity duration-(--duration-fast)',
-          isRail ? 'inset-x-3 top-0 h-0.5' : 'inset-y-1.5 left-0 w-0.5',
+          isRail ? 'inset-x-3 top-0 h-0.5' : 'inset-y-2 left-0 w-[3px]',
           isActive ? 'opacity-100' : 'opacity-0',
         )}
       />
-      <Icon className={cn('shrink-0', isRail ? 'h-5 w-5' : 'h-4 w-4')} aria-hidden />
+      <Icon
+        className={cn(
+          'shrink-0',
+          isRail ? 'size-[18px]' : 'size-4',
+          isActive ? 'stroke-2' : 'stroke-[1.75] text-fg-subtle group-hover:text-fg',
+        )}
+        aria-hidden
+      />
       <span
         className={cn(
           'w-full min-w-0 truncate',
@@ -90,16 +99,19 @@ export function NavGroups({ groups, density, onNavigate }: NavGroupsProps) {
   const isRail = density === 'rail';
 
   return (
-    <div className={cn('flex flex-col', isRail ? 'gap-3' : 'gap-5')}>
+    <div className={cn('flex flex-col', isRail ? 'gap-2' : 'gap-4')}>
       {groups.map((group, index) => (
-        <nav key={group.id} aria-label={group.label} className="flex flex-col gap-0.5">
+        <nav key={group.id} aria-label={group.label} className={cn(
+          'flex flex-col gap-px',
+          !isRail && group.id === 'manage' && 'border-t border-line pt-3',
+        )}>
           {isRail ? (
             // The rail has no room for a heading, but the group still needs an
             // accessible name, which aria-label on <nav> already provides. A
             // hairline keeps the visual separation the label carries at full width.
             index > 0 && <span aria-hidden className="mx-3 mb-1 h-px bg-line" />
           ) : (
-            <h2 className="px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-fg-subtle uppercase">
+            <h2 className="px-2.5 pb-1 text-[10.5px] leading-4 font-semibold tracking-[0.095em] text-fg-subtle uppercase">
               {group.label}
             </h2>
           )}

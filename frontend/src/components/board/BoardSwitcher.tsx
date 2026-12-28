@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Star } from 'lucide-react';
 import { Button, Input, Popover, PopoverContent, PopoverTrigger, cn } from '../ui';
-import { Check, ChevronDown, Columns3, Pencil, Plus, Search } from '../ui/icons';
+import { Check, ChevronDown, Settings, Plus, Search } from '../ui/icons';
 import type { BoardView } from './boardViews';
 
 interface BoardSwitcherProps {
@@ -12,11 +12,12 @@ interface BoardSwitcherProps {
   onEdit: () => void;
   onFavorite: (board: BoardView) => void;
   busy: boolean;
+  children?: ReactNode;
 }
 
 const ALL_TASKS = 'All tasks';
 
-export function BoardSwitcher({ boards, selected, onSelect, onCreate, onEdit, onFavorite, busy }: BoardSwitcherProps) {
+export function BoardSwitcher({ boards, selected, onSelect, onCreate, onEdit, onFavorite, busy, children }: BoardSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const name = selected?.name ?? ALL_TASKS;
@@ -36,7 +37,7 @@ export function BoardSwitcher({ boards, selected, onSelect, onCreate, onEdit, on
   };
 
   return (
-    <div role="group" aria-label="Board controls" className="flex w-full min-w-0 items-center gap-1.5 sm:w-auto sm:max-w-full">
+    <div role="group" aria-label="Board controls" className="flex w-full min-w-0 items-center gap-1 md:gap-2">
       <Popover open={open} onOpenChange={changeOpen}>
         <PopoverTrigger asChild>
           <button
@@ -44,13 +45,10 @@ export function BoardSwitcher({ boards, selected, onSelect, onCreate, onEdit, on
             aria-label={`Switch board, ${name}`}
             title={name}
             disabled={busy}
-            className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border border-line-control bg-card px-2.5 text-sm font-semibold text-fg hover:bg-inset disabled:opacity-50 sm:w-56 sm:flex-initial"
+            className="-ms-1 flex min-h-10 min-w-0 cursor-pointer items-center gap-2 rounded-lg px-1 text-xl font-semibold tracking-tight text-fg hover:bg-inset disabled:opacity-50 md:max-w-[35vw] md:text-2xl"
           >
-            {selected?.favorite
-              ? <Star className="hidden h-4 w-4 shrink-0 fill-current text-caution min-[380px]:block" aria-hidden />
-              : <Columns3 className="hidden h-4 w-4 shrink-0 text-brand sm:block" aria-hidden />}
             <span className="truncate">{name}</span>
-            <ChevronDown className="ms-auto h-4 w-4 shrink-0 text-fg-muted" aria-hidden />
+            <ChevronDown className="size-4 shrink-0 text-fg-muted" aria-hidden />
           </button>
         </PopoverTrigger>
         <PopoverContent align="start" aria-label="Choose board" className="max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-1rem)] overflow-y-auto">
@@ -108,14 +106,22 @@ export function BoardSwitcher({ boards, selected, onSelect, onCreate, onEdit, on
         </PopoverContent>
       </Popover>
       {selected && (
-        <Button variant="ghost" aria-label="Edit board" className="max-sm:px-2" onClick={onEdit} disabled={busy}>
-          <Pencil className="hidden h-4 w-4 sm:block" aria-hidden />
-          Edit
-        </Button>
+        <>
+          <button type="button" aria-label={selected.favorite ? 'Unpin this board' : 'Pin this board'}
+            title={selected.favorite ? 'Remove from favorites' : 'Add to favorites'}
+            aria-pressed={selected.favorite} disabled={busy} onClick={() => onFavorite(selected)}
+            className="grid size-9 shrink-0 place-items-center rounded-lg text-fg-muted hover:bg-inset">
+            <Star className={cn('size-[17px]', selected.favorite && 'fill-amber-400 text-amber-500')} aria-hidden />
+          </button>
+          <Button variant="ghost" iconOnly aria-label="Edit board" title="Edit board" onClick={onEdit} disabled={busy}>
+            <Settings className="size-4" aria-hidden />
+          </Button>
+        </>
       )}
-      <Button variant="primary" className="max-sm:px-2.5" onClick={onCreate} disabled={busy}>
-        <Plus className="hidden h-4 w-4 min-[380px]:block" aria-hidden />
-        New board
+      {children}
+      <Button variant="primary" aria-label="New board" title="New board" className="rounded-lg! shadow-xs max-md:size-10 max-md:px-0!" onClick={onCreate} disabled={busy}>
+        <Plus className="size-4" aria-hidden />
+        <span className="hidden md:inline">New board</span>
       </Button>
     </div>
   );

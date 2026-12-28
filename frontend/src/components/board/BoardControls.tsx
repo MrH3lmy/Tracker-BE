@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { useBoards } from '../../hooks/useBoards';
 import type { ProjectRecord } from '../projects/projectTypes';
 import { Button } from '../ui';
@@ -13,10 +13,11 @@ interface Props {
   initialProjectId?: number;
   onSelect: (id: number | null, replace?: boolean) => void;
   projectsUnavailable: boolean;
+  children?: ReactNode;
   onRetryProjects: () => void;
 }
 
-export function BoardControls({ boards, selected, projects, initialProjectId, onSelect, projectsUnavailable, onRetryProjects }: Props) {
+export function BoardControls({ boards, selected, projects, initialProjectId, onSelect, projectsUnavailable, onRetryProjects, children }: Props) {
   const [editor, setEditor] = useState<'new' | 'edit' | null>(null);
   const { list, change } = boards;
   const close = () => {
@@ -41,7 +42,7 @@ export function BoardControls({ boards, selected, projects, initialProjectId, on
         onEdit={() => { change.reset(); setEditor('edit'); }}
         onFavorite={(board) => change.mutate({ action: 'favorite', id: board.id, favorite: !board.favorite })}
         busy={change.isPending || list.isFetching}
-      />
+      >{children}</BoardSwitcher>
       {projectsUnavailable && <Button variant="ghost" size="sm" onClick={onRetryProjects}>Retry projects</Button>}
       {!editor && change.error && <p className="text-sm text-critical" role="alert">{change.error.message}</p>}
       {(editor === 'new' || editing) && (

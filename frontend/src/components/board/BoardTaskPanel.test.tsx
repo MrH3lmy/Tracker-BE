@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TaskRecord } from '../tasks/taskTypes';
 import { BoardTaskPanel } from './BoardTaskPanel';
@@ -28,13 +28,19 @@ function setup(first: Response = Response.json(task)) {
   const onSaved = vi.fn();
   const user = userEvent.setup();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  function PreviewRoute() {
+    const { search } = useLocation();
+    return new URLSearchParams(search).has('card') ? (
+      <BoardTaskPanel task={{ id: task.id, title: 'Cached title', projectId: 8 }} projectName="Procurement"
+        onClose={onClose} onSaved={onSaved} />
+    ) : <p>Board view</p>;
+  }
+  const router = createMemoryRouter([{ path: '*', element: <PreviewRoute /> }], {
+    initialEntries: ['/tasks/board?focus=work', '/tasks/board?focus=work&card=42', '/today'],
+    initialIndex: 1,
+  });
   const { unmount } = render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/tasks/board?focus=work']}>
-        <BoardTaskPanel task={{ id: task.id, title: 'Cached title', projectId: 8 }} projectName="Procurement"
-          onClose={onClose} onSaved={onSaved} />
-      </MemoryRouter>
-    </QueryClientProvider>,
+    <QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>,
   );
   const edit = async () => {
     const button = await screen.findByRole('button', { name: 'Edit task' });
@@ -42,7 +48,7 @@ function setup(first: Response = Response.json(task)) {
     await user.click(button);
     return screen.getByRole('textbox', { name: 'Title' });
   };
-  return { edit, get, put, onClose, onSaved, user, unmount };
+  return { edit, get, put, onClose, onSaved, user, unmount, router };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -58,12 +64,73 @@ describe('BoardTaskPanel', () => {
     expect(panel.getByText('Score 92')).toBeInTheDocument();
     expect(panel.getByText(/Jan 14, 2027/)).toBeInTheDocument();
     expect(panel.getByText('1h 30m')).toBeInTheDocument();
+    expect(panel.getByText('20m')).toBeInTheDocument();
     expect(panel.getByRole('link', { name: /Get legal sign-off/ })).toHaveAttribute('href', '/tasks/19');
     expect(panel.getByRole('link', { name: '#21' })).toHaveAttribute('href', '/tasks/21');
     expect(panel.getByRole('link', { name: '#53' })).toHaveAttribute('href', '/tasks/53');
     expect(panel.getByRole('link', { name: 'Open full task' })).toHaveAttribute('href', '/tasks/42');
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('does not interrupt navigation before changes or after reverting the draft', async () => {
+    const { router, edit } = setup();
+    const title = await edit();
+    const unload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(unload()).toBe(true);
+    fireEvent.change(title, { target: { value: 'Temporary title' } });
+    expect(unload()).toBe(false);
+    fireEvent.change(title, { target: { value: task.title } });
+    expect(unload()).toBe(true);
+    await act(() => router.navigate(-1));
+    expect(await screen.findByText('Board view')).toBeInTheDocument();
+  });
+
+  it('keeps the draft on Back, prompts on refresh, and replays the original Back after discard', async () => {
+    const { router, edit, user, put } = setup();
+    const title = await edit();
+    fireEvent.change(title, { target: { value: 'Negotiated contract' } });
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+    await act(() => router.navigate(-1));
+    expect(await screen.findByRole('dialog', { name: 'Discard changes?' })).toBeInTheDocument();
+    expect(router.state.location.search).toBe('?focus=work&card=42');
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(title).toHaveValue('Negotiated contract');
+    await act(() => router.navigate(-1));
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('Board view')).toBeInTheDocument();
+    expect(router.state.location.search).toBe('?focus=work');
+    expect(put).not.toHaveBeenCalled();
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+    await act(() => router.navigate(1));
+    expect(await screen.findByRole('heading', { name: task.title })).toBeInTheDocument();
+  });
+
+  it('cancels Forward on Escape and lets a successful save return to the board without another prompt', async () => {
+    const { router, edit, user, onSaved } = setup();
+    onSaved.mockImplementation(() => { void router.navigate(-1); });
+    const title = await edit();
+    fireEvent.change(title, { target: { value: 'Updated contract' } });
+    await act(() => router.navigate(1));
+    await screen.findByRole('dialog', { name: 'Discard changes?' });
+    await user.keyboard('{Escape}');
+    expect(title).toHaveValue('Updated contract');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Board view')).toBeInTheDocument();
+    expect(router.state.location.search).toBe('?focus=work');
+    expect(onSaved).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('allows immediate Back when all edits have been reverted', async () => {
+    const { router, edit } = setup();
+    const title = await edit();
+    fireEvent.change(title, { target: { value: 'Another title' } });
+    fireEvent.change(title, { target: { value: task.title } });
+    await act(() => router.navigate(-1));
+    expect(await screen.findByText('Board view')).toBeInTheDocument();
   });
 
   it('merges edits into fresh details, preserving remote moves and unrelated fields without replacing dependency links', async () => {

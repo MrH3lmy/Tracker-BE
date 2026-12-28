@@ -24,14 +24,14 @@ export function BoardScrollControls({ viewport, width, count, start, perPage }: 
 
   const move = (delta: number) => viewport.current?.scrollBy({ left: delta * width });
   return (
-    <div className="flex items-center gap-1" role="group" aria-label="Scroll board columns">
-      <Button iconOnly size="sm" aria-label="Previous column" disabled={first <= 0} onClick={() => move(-1)}>
+    <div className="flex shrink-0 items-center rounded-lg border border-line" role="group" aria-label="Scroll board columns">
+      <Button variant="ghost" iconOnly size="sm" aria-label="Previous column" disabled={first <= 0} onClick={() => move(-1)}>
         <ChevronLeft className="size-4" aria-hidden />
       </Button>
       <span className="px-1 text-xs text-fg-muted tabular-nums">
         {first + 1}–{Math.min(count, first + perPage)} of {count}
       </span>
-      <Button iconOnly size="sm" aria-label="Next column" disabled={first + perPage >= count} onClick={() => move(1)}>
+      <Button variant="ghost" iconOnly size="sm" aria-label="Next column" disabled={first + perPage >= count} onClick={() => move(1)}>
         <ChevronRight className="size-4" aria-hidden />
       </Button>
     </div>

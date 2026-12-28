@@ -12,23 +12,23 @@ export function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
 
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
-      <ol className="flex min-w-0 items-center gap-1.5">
+      <ol className="flex min-w-0 items-center gap-1 md:gap-2">
         {crumbs.map((crumb, index) => {
           const isLast = index === crumbs.length - 1;
           return (
-            <li key={`${crumb.label}-${index}`} className="flex min-w-0 items-center gap-1.5">
-              {index > 0 && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-fg-subtle" aria-hidden />}
+            <li key={`${crumb.label}-${index}`} className="flex min-w-0 items-center gap-1 md:gap-2">
+              {index > 0 && <ChevronRight className="size-3.5 shrink-0 stroke-[1.75] text-fg-subtle" aria-hidden />}
               {crumb.path && !isLast ? (
                 <Link
                   to={crumb.path}
-                  className="truncate rounded-xs text-sm text-fg-muted transition-colors duration-(--duration-fast) hover:text-fg"
+                  className="truncate rounded-xs py-3 text-[13px] text-fg-muted transition-colors duration-(--duration-fast) hover:text-brand"
                 >
                   {crumb.label}
                 </Link>
               ) : (
                 <span
                   aria-current={isLast ? 'page' : undefined}
-                  className="truncate text-sm font-semibold text-fg"
+                  className="truncate text-[13px] font-semibold text-fg"
                   title={crumb.label}
                 >
                   {crumb.label}

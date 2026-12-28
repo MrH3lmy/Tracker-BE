@@ -62,11 +62,7 @@ class DashboardControllerIntegrationTest {
                 .andExpect(jsonPath("$.totalTasks").value(5))
                 .andExpect(jsonPath("$.completedTasks").value(1))
                 .andExpect(jsonPath("$.activeTasks").value(4))
-                // DashboardService's overdue query is "dueDate <= today and status != DONE" (see
-                // TaskRepository#findOverdueTasks), so it's inclusive of tasks due today, unlike
-                // PlanningService's stricter "before today" overdue definition - both the overdue
-                // task and the due-today task below satisfy dueDate <= today.
-                .andExpect(jsonPath("$.overdueTasks").value(2))
+                .andExpect(jsonPath("$.overdueTasks").value(1))
                 .andExpect(jsonPath("$.dueToday").value(1))
                 .andExpect(jsonPath("$.blockedTasks").value(1))
                 .andExpect(jsonPath("$.waitingTasks").value(1))
@@ -75,6 +71,27 @@ class DashboardControllerIntegrationTest {
                 .andExpect(jsonPath("$.byStatus.BLOCKED").value(1))
                 .andExpect(jsonPath("$.byStatus.WAITING").value(1))
                 .andExpect(jsonPath("$.byPriorityCategory").exists());
+    }
+
+    @Test
+    void deadlineCountsExcludeClosedTasksAndUseSevenCalendarDaysFromToday() throws Exception {
+        LocalDate today = LocalDate.now();
+        for (String status : new String[]{"DONE", "CANCELLED", "NOT_STARTED"}) {
+            for (int offset : new int[]{-1, 0, 6, 7}) {
+                createTask("""
+                        {"title":"Deadline %s %d","status":"%s","area":"WORK","dueDate":"%s"}
+                        """.formatted(status, offset, status, today.plusDays(offset)));
+            }
+        }
+        mockMvc.perform(get("/api/v1/dashboard"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.overdueTasks").value(1))
+                .andExpect(jsonPath("$.dueToday").value(1))
+                .andExpect(jsonPath("$.dueThisWeek").value(2));
+        mockMvc.perform(get("/api/v1/planning/today"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.overdue.length()").value(1))
+                .andExpect(jsonPath("$.dueToday.length()").value(1));
     }
 
     @Test

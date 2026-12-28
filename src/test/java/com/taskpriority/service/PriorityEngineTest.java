@@ -6,6 +6,8 @@ import com.taskpriority.model.*;
 import com.taskpriority.repository.PriorityScoringSettingRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -65,5 +67,26 @@ class PriorityEngineTest {
         assertEquals(PriorityCategory.DELETE, c.priorityCategory());
         assertEquals(AgeFlag.STALE, c.ageFlag());
         assertTrue(c.priorityReason().contains("status=BLOCKED"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Status.class, names = {"DONE", "CANCELLED"})
+    void closedTasksRetainDatesWithoutDeadlineWarningsOrUrgencyPoints(Status closed) {
+        Task task = new Task("Ship release");
+        task.setStatus(closed);
+        int scoreWithoutDeadline = engine.compute(task).priorityScore();
+        task.setDueDate(LocalDate.now().minusDays(3));
+
+        var closedResult = engine.compute(task);
+        assertEquals(-3, closedResult.daysLeft());
+        assertFalse(closedResult.overdue());
+        assertFalse(closedResult.urgent());
+        assertEquals(scoreWithoutDeadline, closedResult.priorityScore());
+        assertTrue(closedResult.priorityReason().contains("overdue=false,urgent=false"));
+
+        task.setStatus(Status.IN_PROGRESS);
+        var reopened = engine.compute(task);
+        assertTrue(reopened.overdue());
+        assertTrue(reopened.urgent());
     }
 }

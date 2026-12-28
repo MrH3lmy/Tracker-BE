@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useBeforeUnload, useBlocker } from 'react-router-dom';
 import { apiJson } from '../../apiClient';
 import { useTaskMutations } from '../../hooks/useApiQueries';
 import { formatDateOnly } from '../../lib/dateOnly';
@@ -13,7 +13,7 @@ import { taskStatusVariant } from '../tasks/taskStyleUtils';
 import type { TaskRecord } from '../tasks/taskTypes';
 import { formatMinutes, isOverdue } from '../tasks/taskUtils';
 import { Badge, Button, Checkbox, Dialog, Drawer, Field, Input, Textarea } from '../ui';
-import { CalendarDays, Clock, CornerUpRight, Flag, FolderKanban, Pencil, Target } from '../ui/icons';
+import { CalendarDays, Clock, CornerUpRight, Flag, FolderKanban, Link2, Pencil, Target, Timer } from '../ui/icons';
 
 export interface BoardTaskPanelProps {
   task: TaskRecord;
@@ -43,6 +43,47 @@ type Fields = ReturnType<typeof editableFields>;
 type Draft = { original: Fields; values: Fields };
 const fieldNames: (keyof Fields)[] = ['title', 'description', 'dueDate', 'important'];
 
+interface DraftGuardProps {
+  dirty: boolean;
+  title: string;
+  saving: boolean;
+  releasingRef: RefObject<boolean>;
+  closing: boolean;
+  onKeep: () => void;
+  onClose: () => void;
+}
+
+// Register the blocker when editing starts, before the first keystroke. A Back
+// event can arrive before the router registers a newly mounted blocker.
+function DraftGuard({ dirty, title, saving, releasingRef, closing, onKeep, onClose }: DraftGuardProps) {
+  const dirtyRef = useRef(dirty);
+  useLayoutEffect(() => { dirtyRef.current = dirty; }, [dirty]);
+  const blocker = useBlocker(() => dirtyRef.current && !releasingRef.current);
+  useBeforeUnload((event) => {
+    if (!dirtyRef.current || releasingRef.current) return;
+    event.preventDefault();
+    event.returnValue = true;
+  });
+
+  const keep = () => {
+    blocker.reset?.();
+    onKeep();
+  };
+  const discard = () => {
+    releasingRef.current = true;
+    if (blocker.state === 'blocked') blocker.proceed();
+    else onClose();
+  };
+  if (saving || (!closing && blocker.state !== 'blocked')) return null;
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) keep(); }} title="Discard changes?"
+      description="Your edits to this task haven’t been saved."
+      footer={<><Button onClick={keep}>Keep editing</Button><Button variant="danger" onClick={discard}>Discard</Button></>}>
+      <p className="text-sm font-medium wrap-anywhere text-fg">{title}</p>
+    </Dialog>
+  );
+}
+
 function TaskLinks({ ids }: { ids?: number[] }) {
   if (!ids?.length) return <span className="text-fg-subtle">None</span>;
   return ids.map((id) => (
@@ -54,37 +95,47 @@ function TaskLinks({ ids }: { ids?: number[] }) {
 
 function TaskPreview({ task }: { task: TaskRecord }) {
   const overdue = isOverdue(task);
+  const hasLinks = Boolean(task.dependencyIds?.length || task.blockingTaskIds?.length);
   return (
     <>
-      <div className="flex flex-col gap-2">
-        <h3 className="text-xl leading-snug font-semibold wrap-anywhere text-fg">{task.title}</h3>
-        {task.description && <p className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere text-fg-muted">{task.description}</p>}
-      </div>
-      <dl className="grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-3 border-y border-line py-4 text-sm text-fg">
+      <h3 className="-mt-2 text-[22px] leading-snug font-semibold tracking-tight wrap-anywhere text-fg">{task.title}</h3>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-3 rounded-xl border border-line bg-canvas p-4 text-sm text-fg">
         <dt className="flex items-center gap-2 text-fg-muted"><CalendarDays className="size-4" aria-hidden />Due date</dt>
-        <dd className="flex flex-wrap items-center gap-1.5">
+        <dd className="flex flex-wrap items-center justify-end gap-1.5 text-right font-medium">
           {task.dueDate ? <time dateTime={task.dueDate}>{formatDateOnly(task.dueDate)}</time> : 'No due date'}
           {overdue && <Badge variant="critical">Overdue</Badge>}
         </dd>
         <dt className="flex items-center gap-2 text-fg-muted"><Target className="size-4" aria-hidden />Priority</dt>
-        <dd className="flex flex-wrap items-center gap-2">
+        <dd className="flex flex-wrap items-center justify-end gap-2 font-medium">
           {typeof task.priorityScore === 'number' ? <span className="tabular-nums">Score {task.priorityScore}</span> : 'Unscored'}
           {task.important && <Badge variant="caution"><Flag className="size-3" aria-hidden />Important</Badge>}
         </dd>
         {task.estimatedMinutes != null && (
           <>
             <dt className="flex items-center gap-2 text-fg-muted"><Clock className="size-4" aria-hidden />Estimate</dt>
-            <dd>{formatMinutes(task.estimatedMinutes)}</dd>
+            <dd className="text-right font-medium tabular-nums">{formatMinutes(task.estimatedMinutes)}</dd>
+          </>
+        )}
+        {task.actualMinutes != null && task.actualMinutes > 0 && (
+          <>
+            <dt className="flex items-center gap-2 text-fg-muted"><Timer className="size-4" aria-hidden />Time spent</dt>
+            <dd className="text-right font-medium tabular-nums">{formatMinutes(task.actualMinutes)}</dd>
           </>
         )}
       </dl>
-      <section aria-label="Dependencies" className="flex flex-col gap-3">
-        <h3 className="text-sm font-semibold text-fg">Dependencies</h3>
+      {task.description && (
+        <section aria-label="Description" className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold text-fg">Description</h3>
+          <p className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere text-fg-muted">{task.description}</p>
+        </section>
+      )}
+      <section aria-label="Dependencies" className="flex flex-col gap-3 border-t border-line pt-4">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-fg"><Link2 className="size-4 text-fg-muted" aria-hidden />Dependencies</h3>
         {task.blockedReason && <p className="text-sm wrap-anywhere text-caution">{task.blockedReason}</p>}
         {task.waitingOn && <p className="text-sm wrap-anywhere text-fg-muted">Waiting on {task.waitingOn}</p>}
         {task.followUpDate && <p className="text-sm text-fg-muted">Follow up on {formatDateOnly(task.followUpDate)}</p>}
         {task.blocked && <BlockerDisclosure blockers={task.blockers} defaultOpen />}
-        <dl className="grid grid-cols-2 gap-4 text-sm">
+        {hasLinks ? <dl className="grid grid-cols-2 gap-4 text-sm">
           <div>
             <dt className="text-fg-muted">Depends on</dt>
             <dd className="mt-1 flex flex-wrap gap-1"><TaskLinks ids={task.dependencyIds} /></dd>
@@ -93,7 +144,7 @@ function TaskPreview({ task }: { task: TaskRecord }) {
             <dt className="text-fg-muted">Blocks</dt>
             <dd className="mt-1 flex flex-wrap gap-1"><TaskLinks ids={task.blockingTaskIds} /></dd>
           </div>
-        </dl>
+        </dl> : !task.blocked && <p className="text-sm text-fg-muted">No linked tasks</p>}
       </section>
     </>
   );
@@ -106,6 +157,7 @@ export function BoardTaskPanel({ task, projectName, onClose, onSaved }: BoardTas
   const [confirmClose, setConfirmClose] = useState(false);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
+  const releasingRef = useRef(false);
   useEffect(() => () => { submitting.current = false; }, []);
   const { updateTask } = useTaskMutations();
   const detail = useQuery({
@@ -176,8 +228,11 @@ export function BoardTaskPanel({ task, projectName, onClose, onSaved }: BoardTas
           : 'Could not confirm the save. Your changes are still here. Try again.');
         return;
       }
+      // onSaved may navigate before React unmounts the guard.
+      releasingRef.current = true;
       onSaved(saved);
     } catch {
+      releasingRef.current = false;
       setError('Could not save this task. Your changes are still here. Try again.');
     } finally {
       submitting.current = false;
@@ -212,6 +267,7 @@ export function BoardTaskPanel({ task, projectName, onClose, onSaved }: BoardTas
               variant="primary"
               disabled={!detail.isSuccess || detail.isFetching}
               onClick={() => {
+                releasingRef.current = false;
                 const original = editableFields(current);
                 setDraft({ original, values: original });
               }}
@@ -223,10 +279,14 @@ export function BoardTaskPanel({ task, projectName, onClose, onSaved }: BoardTas
       >
         <div className="flex flex-col gap-5">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={taskStatusVariant(current.status)}>{formatEnumLabel(current.status) || 'No status'}</Badge>
+            <Badge variant={taskStatusVariant(current.status)} className="gap-1.5 px-2.5 py-1">
+              <span className="size-1.5 rounded-full bg-current" aria-hidden />
+              {formatEnumLabel(current.status) || 'No status'}
+            </Badge>
             {!(current.status === 'BLOCKED' && current.blocked) && (
-              <ReadinessBadge blocked={current.blocked} ready={current.ready} showReady />
+              <ReadinessBadge blocked={current.blocked} />
             )}
+            {changed.length > 0 && <span className="ml-auto text-xs text-fg-muted">{saving ? 'Saving' : 'Unsaved changes'}</span>}
           </div>
           {draft ? (
             <form id={formId} onSubmit={save} noValidate aria-busy={saving} className="flex flex-col gap-4">
@@ -258,11 +318,9 @@ export function BoardTaskPanel({ task, projectName, onClose, onSaved }: BoardTas
           )}
         </div>
       </Drawer>
-      {confirmClose && (
-        <Dialog open onOpenChange={setConfirmClose} title="Discard changes?" description="This task has unsaved edits."
-          footer={<><Button onClick={() => setConfirmClose(false)}>Keep editing</Button><Button variant="danger" onClick={onClose}>Discard</Button></>}>
-          <p className="text-sm wrap-anywhere text-fg">{draft?.values.title}</p>
-        </Dialog>
+      {draft && (
+        <DraftGuard dirty={changed.length > 0} title={draft.values.title.trim() || current.title} saving={saving} releasingRef={releasingRef}
+          closing={confirmClose} onKeep={() => setConfirmClose(false)} onClose={onClose} />
       )}
     </>
   );
