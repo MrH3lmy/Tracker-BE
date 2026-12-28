@@ -1,7 +1,9 @@
 import type { ComponentType } from 'react';
 import type { Favorite } from '../../hooks/useFavorites';
+import { boardSearchParams } from '../board/boardSearch';
 import {
   AlertTriangle,
+  Bookmark,
   Calendar,
   CalendarDays,
   List,
@@ -31,6 +33,7 @@ export interface NavItem {
   path: string;
   icon: NavIcon;
   key?: string;
+  boardSearch?: boolean;
 }
 
 export interface NavGroup {
@@ -64,12 +67,14 @@ const primaryItems = appTabs.map(toNavItem);
 const manageNavItems = primaryItems.filter(({ label }) => ['Search', 'Settings', 'Import'].includes(label));
 const developerNavItems = developerTabs.map(toNavItem);
 
-function favoriteItem({ kind, id, label, query }: Favorite): NavItem {
+function favoriteItem(item: Favorite): NavItem {
+  const { kind, id, label } = item;
   const key = kind + id;
   switch (kind) {
     case 'BOARD': return { key, label, path: '/tasks/board?board=' + id, icon: Columns3 };
+    case 'BOARD_SEARCH': return { key, label, path: '/tasks/board?' + boardSearchParams(item.filters), icon: Bookmark, boardSearch: true };
     case 'PROJECT': return { key, label, path: '/tasks/projects/' + id, icon: FolderKanban };
-    case 'SEARCH': return { key, label, path: '/search?' + new URLSearchParams({ q: query ?? label }), icon: Search };
+    case 'SEARCH': return { key, label, path: '/search?' + new URLSearchParams({ q: item.query ?? label }), icon: Search };
   }
 }
 

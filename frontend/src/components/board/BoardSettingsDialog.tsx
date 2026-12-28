@@ -3,7 +3,8 @@ import { formatEnumLabel } from '../../lib/enumLabels';
 import { TASK_STATUS_VALUES } from '../../validation/taskStatus';
 import type { ProjectRecord } from '../projects/projectTypes';
 import { Button, Checkbox, Dialog, Field, Input } from '../ui';
-import { ChevronDown, ChevronUp, Trash2 } from '../ui/icons';
+import { Trash2 } from '../ui/icons';
+import { BoardColumnEditor } from './BoardColumnEditor';
 import type { BoardInput, BoardView, BoardViewColumn } from './boardViews';
 
 interface BoardSettingsDialogProps {
@@ -37,13 +38,6 @@ export function BoardSettingsDialog({
 
   const toggleProject = (id: number) => {
     setProjectIds((ids) => ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id]);
-  };
-
-  const moveColumn = (index: number, direction: -1 | 1) => {
-    const next = [...columns];
-    const target = index + direction;
-    [next[index], next[target]] = [next[target], next[index]];
-    setColumns(next);
   };
 
   return (
@@ -143,52 +137,7 @@ export function BoardSettingsDialog({
                 </>
               )}
             </fieldset>
-            <fieldset className="min-w-0">
-              <legend className="text-sm font-semibold text-fg">Columns</legend>
-              <p className="mt-1 mb-3 text-xs text-fg-muted">Moving a card sets its status. Optional work limits count all tasks on this board, even when filtered. Leave blank for unlimited.</p>
-              <ol className="space-y-2">
-                {columns.map((column, index) => {
-                  const status = formatEnumLabel(column.status);
-                  return (
-                    <li key={column.status} className="grid grid-cols-[minmax(0,1fr)_4.5rem_auto] items-center gap-x-1 gap-y-1 sm:grid-cols-[6rem_minmax(0,1fr)_5rem_auto] sm:gap-x-2">
-                      <label className="col-span-3 text-[13px] font-medium text-fg-muted sm:col-span-1" htmlFor={`${formId}-${column.status}`}>
-                        {status} <span className="sr-only">column name</span>
-                      </label>
-                      <Input
-                        id={`${formId}-${column.status}`}
-                        required
-                        maxLength={40}
-                        value={column.name}
-                        onChange={(event) => setColumns(columns.map((item) => item === column ? { ...item, name: event.target.value } : item))}
-                      />
-                      <Input
-                        type="number"
-                        aria-label={`${status} work limit`}
-                        title="Maximum cards in this column"
-                        min={1}
-                        max={9999}
-                        step={1}
-                        placeholder="Limit"
-                        className="px-1.5"
-                        value={column.wipLimit ?? ''}
-                        onChange={(event) => {
-                          const limit = event.target.value === '' ? null : Number(event.target.value);
-                          setColumns(columns.map((item) => item === column ? { ...item, wipLimit: limit } : item));
-                        }}
-                      />
-                      <div className="flex items-center">
-                        <Button variant="ghost" iconOnly aria-label={`Move ${status} up`} disabled={index === 0} onClick={() => moveColumn(index, -1)}>
-                          <ChevronUp className="h-4 w-4" aria-hidden />
-                        </Button>
-                        <Button variant="ghost" iconOnly aria-label={`Move ${status} down`} disabled={index === columns.length - 1} onClick={() => moveColumn(index, 1)}>
-                          <ChevronDown className="h-4 w-4" aria-hidden />
-                        </Button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-            </fieldset>
+            <BoardColumnEditor columns={columns} onChange={setColumns} />
           </fieldset>
         </form>
       )}

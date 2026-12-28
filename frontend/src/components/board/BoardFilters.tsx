@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { BoardSearchButton } from './BoardSearchButton';
 import type { ProjectRecord } from '../projects/projectTypes';
 import type { TaskRecord } from '../tasks/taskTypes';
 import { Button, Field, Input, Select, Popover, PopoverContent, PopoverTrigger } from '../ui';
@@ -83,6 +84,7 @@ export function BoardFilters({ tasks, projects, columns, filters, allProjects, c
               {tags.map((tag) => <option key={tag} value={tag}>#{tag}</option>)}
             </Select>
           </Field>
+          <BoardSearchButton />
         </PopoverContent>
       </Popover>
       {(count > 0 || filters.q) && (

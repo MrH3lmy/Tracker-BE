@@ -89,5 +89,8 @@ export function withUsage(columns: BoardColumnRecord[], tasks: TaskRecord[]) {
   for (const { boardColumnId: id } of tasks) {
     if (id != null) usage.set(id, (usage.get(id) ?? 0) + 1);
   }
-  return columns.map((column) => ({ ...column, usage: usage.get(column.id) ?? 0 }));
+  return columns.map(column => ({
+    ...column,
+    usage: (column.members ?? [column]).reduce((total, member) => total + (usage.get(member.id) ?? 0), 0),
+  }));
 }

@@ -57,6 +57,18 @@ public class FavoriteController {
         service.deleteSearch(id);
     }
 
+    @PostMapping("/board-searches")
+    @ResponseStatus(HttpStatus.CREATED)
+    public FavoriteResponse saveBoardSearch(@RequestBody ObjectNode body) {
+        return service.saveBoardSearch(BoardSearchRequest.parse(body));
+    }
+
+    @DeleteMapping("/board-searches/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteBoardSearch(@PathVariable Long id) {
+        service.deleteBoardSearch(id);
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ApiErrorResponse invalidBody(HttpServletRequest request) {

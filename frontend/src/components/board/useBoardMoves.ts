@@ -7,8 +7,7 @@ import { invalidateTaskFamily, useTaskMutations } from '../../hooks/useApiQuerie
 import { useUndoToast } from '../../undoToastContext';
 import type { TaskRecord } from '../tasks/taskTypes';
 import type { BoardColumnRecord } from './boardTypes';
-import { groupByColumn, insertionIndex, matchesBoardFilters, type Filters } from './boardViews';
-import { resolveDrop } from './boardUtils';
+import { groupByColumn, insertionIndex, matchesBoardFilters, sameColumn, workflowDrop, type Filters } from './boardViews';
 import type { LaneMove } from './LaneMoveDialog';
 import {
   atCapacity, buildSwimlanes, laneLabel, laneValue, type CardFields, type LaneChange, type LaneField,
@@ -86,7 +85,7 @@ export function useBoardMoves({
       announce(text);
       setNotice({ text, taskId: task.id });
     };
-    if (target.id !== source.id && atCapacity(target)) {
+    if (atCapacity(target) && !sameColumn(target, source.id, columns)) {
       tell(target.name + ' is full. Move a card out first. Hidden cards count toward the limit.');
       return;
     }
@@ -148,11 +147,17 @@ export function useBoardMoves({
       : lanes[cell?.laneIndex]);
     if (grouping && !row) return;
     const visible = row ? row.cells : tasksByColumn;
-    const drop = resolveDrop(active.id, row && !card ? 'column-' + cell?.columnId : over.id, tasks, visible);
+    const drop = workflowDrop(active.id, row && !card ? 'column-' + cell?.columnId : over.id, tasks, visible, columns);
     if (!drop) return;
+    if ('needsStatus' in drop) {
+      const text = 'Unmapped has no default status. Choose a status from the card’s move menu.';
+      announce(text);
+      setNotice({ text, taskId: drop.task.id });
+      return;
+    }
     const { task, targetColumnId: columnId, targetIndex } = drop;
     const full = groupByColumn(allTasks, columns);
-    const position = insertionIndex(task.id, targetIndex, visible.get(columnId) ?? [], full.get(columnId) ?? []);
+    const position = insertionIndex(task.id, targetIndex, drop.siblings, full.get(columnId) ?? []);
     const change = grouping && row && laneValue(grouping, task, metadata) !== row.value
       ? { lane: grouping, value: row.value } : undefined;
     if (change?.lane === 'PROJECT') {

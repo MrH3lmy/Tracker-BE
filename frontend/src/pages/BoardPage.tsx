@@ -18,7 +18,7 @@ import { BoardControls } from '../components/board/BoardControls';
 import { BoardFilters } from '../components/board/BoardFilters';
 import { BoardTaskPanel } from '../components/board/BoardTaskPanel';
 import {
-  boardColumns, FILTERS, groupByColumn, matchesBoardFilters, readFilters,
+  boardColumns, containsStatus, displayGroups, FILTERS, matchesBoardFilters, readFilters, workflowTargets,
 } from '../components/board/boardViews';
 import { BoardColumn } from '../components/board/BoardColumn';
 import { BoardCardShell } from '../components/board/BoardCard';
@@ -177,27 +177,37 @@ export function BoardPage() {
   const projectNames = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
   const scopedProjects = useMemo(() => scope.size ? projects.filter((project) => scope.has(project.id)) : projects, [projects, scope]);
   const scopedNames = useMemo(() => new Map(scopedProjects.map((p) => [p.id, p.name])), [scopedProjects]);
-  const baseColumns = useMemo(() => {
+  const canonical = useMemo(() => {
     const data = columnsQuery.data?.data;
-    return boardColumns(Array.isArray(data) ? data : [], selected);
-  }, [columnsQuery.data, selected]);
+    return Array.isArray(data) ? data : [];
+  }, [columnsQuery.data]);
   const allTasks = useMemo(() => {
     const data = tasksQuery.data?.data;
     if (!Array.isArray(data)) return [];
-    const ids = new Set(baseColumns.map((column) => column.id));
-    const byStatus = new Map(baseColumns.map((column) => [column.status, column.id]));
+    const ids = new Set(canonical.map((column) => column.id));
+    const byStatus = new Map(canonical.map((column) => [column.status, column.id]));
     // Use a canonical status column for older tasks whose column link is missing.
     return data.map((task) => {
       if (task.boardColumnId != null && ids.has(task.boardColumnId)) return task;
       return { ...task, boardColumnId: task.status ? byStatus.get(task.status) : undefined };
     });
-  }, [tasksQuery.data, baseColumns]);
+  }, [tasksQuery.data, canonical]);
   const scopedTasks = useMemo(() => {
     // Never momentarily show the global workload while a deep link is loading or unavailable.
     if (missing) return [];
     return scope.size ? allTasks.filter((task) => task.projectId != null && scope.has(task.projectId)) : allTasks;
   }, [allTasks, scope, missing]);
-  const columns = useMemo(() => withUsage(baseColumns, scopedTasks), [baseColumns, scopedTasks]);
+  const layout = useMemo(() => withUsage(boardColumns(canonical, selected), scopedTasks), [canonical, selected, scopedTasks]);
+  const targets = useMemo(() => workflowTargets(layout), [layout]);
+  const columns = useMemo(() => {
+    // Only occupied fallback columns need space. Count across the entire
+    // board scope so changing a filter never strands an unmapped task.
+    const fallback = layout.find(column => column.unmapped);
+    if (!fallback || layout.length === 1) return layout;
+    const ids = new Set(fallback.members?.map(member => member.id));
+    if (scopedTasks.some(task => task.boardColumnId != null && ids.has(task.boardColumnId))) return layout;
+    return layout.filter(column => !column.unmapped);
+  }, [layout, scopedTasks]);
   const filteredTasks = useMemo(
     () => scopedTasks.filter((task) => matchesFocus(task.area, focus) && matchesBoardFilters(task, filters)),
     [scopedTasks, focus, filters],
@@ -219,7 +229,7 @@ export function BoardPage() {
     const assigned = new Set(sprint?.taskIds);
     return filteredTasks.filter((task) => assigned.has(task.id));
   }, [filteredTasks, sprintId, sprint]);
-  const tasksByColumn = useMemo(() => groupByColumn(tasks, columns), [columns, tasks]);
+  const tasksByColumn = useMemo(() => displayGroups(tasks, columns, targets), [columns, targets, tasks]);
   const unmatched = useMemo(() => tasks.filter((task) => task.boardColumnId == null), [tasks]);
   const card = searchParams.get('card');
   const preview = card ? scopedTasks.find((task) => String(task.id) === card) : undefined;
@@ -235,6 +245,7 @@ export function BoardPage() {
   };
 
   const columnModels = useMemo(() => buildColumnModels(columns, tasksByColumn), [columns, tasksByColumn]);
+  const unmapped = columnModels.find(model => model.column.unmapped && model.counts.total > 0);
   const summary = useMemo(() => summariseBoard(columnModels), [columnModels]);
 
   // Desktop keeps adjacent drop targets usable even with all seven statuses.
@@ -258,8 +269,9 @@ export function BoardPage() {
   // On a phone only one column is visible. Find a matching card after a
   // filter change, but respect an explicit tab selection even if it is empty.
   const filtered = focus !== 'all' || sprintId !== null || FILTERS.some(name => filters[name]);
-  const activeModel = columnModels.find((model) => model.column.id === columnIdParam)
-    ?? columnModels.find((model) => model.column.status === filters.status)
+  const activeModel = columnModels.find(model => containsStatus(model.column, filters.status))
+    ?? columnModels.find(model => model.column.id === columnIdParam ||
+      model.column.members?.some(member => member.id === columnIdParam))
     ?? (filtered ? columnModels.find((model) => model.counts.total > 0) : undefined)
     ?? columnModels[0];
   const currentColumn = activeModel?.column.id;
@@ -278,7 +290,7 @@ export function BoardPage() {
   const changeColumn = (id: number) => {
     if (id === currentColumn) return;
     const column = columns.find(c => c.id === id);
-    const resetStatus = Boolean(filters.status && column?.status !== filters.status);
+    const resetStatus = Boolean(filters.status && column && !containsStatus(column, filters.status));
     // A different column cannot match the previous status. Preserve the other
     // filters and let Back restore the exact filtered view.
     updateParams(params => {
@@ -292,11 +304,11 @@ export function BoardPage() {
 
   const moves = useBoardMoves({
     boardId: selected?.id, grouping, projects: scopedNames, allowUnassigned: !scope.size,
-    columns, allTasks, tasks, tasksByColumn, filters, setNotice,
+    columns: targets, allTasks, tasks, tasksByColumn, filters, setNotice,
   });
   const handleDragStart = (event: DragStartEvent) => setActiveTaskId(Number(event.active.id));
   const columnProps = {
-    columns, busy: moves.busy, dragActive: activeTaskId != null,
+    columns: targets, busy: moves.busy, dragActive: activeTaskId != null,
     onMove: moves.onMove, onLaneMove: moves.onLaneMove, onPreview: openPreview,
     projectNames, fullWidth: !showAllColumns,
   };
@@ -306,7 +318,7 @@ export function BoardPage() {
     maxWidth: showAllColumns ? Math.max(visibleModels.length, 1) * MAX_COLUMN_WIDTH_PX : undefined,
   };
 
-  const completed = columnModels.find(m => m.column.status === 'DONE')?.counts.total ?? 0;
+  const completed = useMemo(() => tasks.reduce((total, task) => total + Number(task.status === 'DONE'), 0), [tasks]);
   const summaryText = isLoading ? 'Loading the board.' : hasError ? 'The board could not be loaded.'
     : missing ? 'Saved board unavailable.' : hasData ? summary.text : 'Move work across columns.';
   // Size the toolbar to the board itself so collapsing the sidebar makes room
@@ -382,7 +394,7 @@ export function BoardPage() {
             <BoardPlanning tasks={filteredTasks} sprintId={sprintId} onSprintChange={setSprint} onPreview={openPreview} />
             {!compactViews && <><span className="h-5 w-px bg-line" aria-hidden />{groupPicker}{focusSwitch}</>}
             <BoardFilters
-              tasks={scopedTasks} projects={scopedProjects} columns={columns} allProjects={!scope.size}
+              tasks={scopedTasks} projects={scopedProjects} columns={targets} allProjects={!scope.size}
               filters={filters} compact={!showAllColumns || (availableWidth != null && availableWidth < 800)}
               onChange={(name, value) => {
                 setNotice(null);
@@ -396,7 +408,7 @@ export function BoardPage() {
             />
             {hasData && !hasError && !isLoading && scrollColumns && (
               <BoardScrollControls key={boardId} viewport={viewport} count={columns.length} width={columnWidth}
-                perPage={columnsPerPage} start={columns.findIndex(column => column.status === filters.status)} />
+                perPage={columnsPerPage} start={columns.findIndex(column => containsStatus(column, filters.status))} />
             )}
           </div>
         )}
@@ -462,12 +474,21 @@ export function BoardPage() {
             <Button size="sm" onClick={() => void moves.fields.refetch()}>Retry lanes</Button>
           </div>}
           {moves.needsFields && moves.fields.isLoading && <p className="mx-4 text-sm">Loading lanes…</p>}
-          {moves.dialog && <LaneMoveDialog initial={moves.dialog} columns={columns} projects={scopedNames}
+          {moves.dialog && <LaneMoveDialog initial={moves.dialog} columns={targets} projects={scopedNames}
             metadata={moves.metadata} allowUnassigned={!scope.size} onSubmit={moves.onSubmit} onClose={moves.onClose} />}
           {tasks.length === 0 && (sprintId === null || sprint) && (focus !== 'all' || FILTERS.some((name) => filters[name])) && (
             <div className="mx-4 mb-2 flex flex-wrap items-center gap-2 text-sm text-fg-muted">
               No tasks match these filters.
               <Button size="sm" onClick={clearFilters}>Show all tasks on this board</Button>
+            </div>
+          )}
+          {unmapped && (scrollColumns || (!showAllColumns && unmapped.column.id !== currentColumn)) && (
+            <div className="mx-4 mb-2 flex shrink-0 flex-wrap items-center gap-2 text-sm text-fg-muted">
+              {unmapped.counts.total === 1 ? '1 task has' : unmapped.counts.total + ' tasks have'} no mapped column.
+              <Button size="sm" variant="ghost" onClick={() => {
+                if (showAllColumns) viewport.current?.scrollTo({ left: viewport.current.scrollWidth });
+                else changeColumn(unmapped.column.id);
+              }}>Show unmapped tasks</Button>
             </div>
           )}
           {unmatched.length > 0 && (
@@ -563,7 +584,7 @@ export function BoardPage() {
             <DragOverlay dropAnimation={prefersReducedMotion ? null : undefined}>
               {activeTask ? (
                 <div aria-hidden="true" inert className="cursor-grabbing" style={{ width: columnWidth }}>
-                  <BoardCardShell task={activeTask} columns={columns} projectName={activeTask.projectId != null ? projectNames.get(activeTask.projectId) : undefined} onMove={() => {}} elevated />
+                  <BoardCardShell task={activeTask} columns={targets} projectName={activeTask.projectId != null ? projectNames.get(activeTask.projectId) : undefined} onMove={() => {}} elevated />
                 </div>
               ) : null}
             </DragOverlay>

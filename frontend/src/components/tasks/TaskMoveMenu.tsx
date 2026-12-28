@@ -1,5 +1,6 @@
 import { Button, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '../ui';
 import { ArrowRight, Check, CornerUpRight } from '../ui/icons';
+import { sameColumn } from '../board/boardViews';
 import { atCapacity } from '../board/swimlanes';
 import type { BoardColumnRecord } from '../board/boardTypes';
 
@@ -65,7 +66,7 @@ export function TaskMoveMenu({
         <MenuSeparator />
         {columns.map((column) => {
           const isCurrent = column.id === currentColumnId;
-          const full = atCapacity(column) && !isCurrent;
+          const full = atCapacity(column) && !sameColumn(column, currentColumnId, columns);
           return (
             <MenuItem
               key={column.id}

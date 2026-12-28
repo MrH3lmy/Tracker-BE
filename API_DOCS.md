@@ -39,7 +39,7 @@ Each named board is a private view of the current user's tasks. A board saves a 
 | PATCH | `/api/v1/boards/{id}/favorite` | 200 with the updated board. Send `{"favorite":true}` or `{"favorite":false}`. |
 | DELETE | `/api/v1/boards/{id}` | 204. Tasks, projects, dependencies and notes are preserved. |
 
-POST and PUT use the same request format. Supply project IDs owned by the signed-in account. The order of the seven column objects determines their display order.
+POST and PUT use the same request format. Supply project IDs owned by the signed-in account. Supply one to seven columns in display order.
 
 ```json
 {
@@ -49,8 +49,7 @@ POST and PUT use the same request format. Supply project IDs owned by the signed
     {"status": "BACKLOG", "name": "Backlog"},
     {"status": "NOT_STARTED", "name": "Ready to start"},
     {"status": "IN_PROGRESS", "name": "Building"},
-    {"status": "WAITING", "name": "Waiting"},
-    {"status": "BLOCKED", "name": "Blocked"},
+    {"status": "WAITING", "additionalStatuses": ["BLOCKED"], "name": "On hold", "wipLimit": 4},
     {"status": "DONE", "name": "Shipped"},
     {"status": "CANCELLED", "name": "Cancelled"}
   ]
@@ -59,7 +58,11 @@ POST and PUT use the same request format. Supply project IDs owned by the signed
 
 Responses add `id` and `favorite`. Use an empty `projectIds` array for all projects, including unassigned tasks. Deleted project IDs remain in saved scopes until the owner removes them. This prevents a narrowly scoped board from expanding to every project.
 
-Board names are limited to 80 characters and column labels to 40. Each status must appear once. Invalid layouts return 400. Unknown or inaccessible board and project IDs return 404.
+Board names are limited to 80 characters and column labels to 40. Each column has one default `status` and may include `additionalStatuses`. Every workflow status can appear at most once per layout. Unknown or duplicate mappings and empty layouts return 400. Unknown or inaccessible board and project IDs return 404.
+
+For example, “On hold” displays both waiting and blocked cards. An incoming drop sets `WAITING`. The move menu can select either status. A reorder or lane change inside the column retains the original status. The limit of four counts both statuses together across the board's entire project scope. Switching between the two statuses uses no additional capacity on this board.
+
+Editing a layout leaves tasks unchanged. The web board groups tasks with omitted statuses under **Unmapped**. Move them out or map their status in board settings. Incoming moves to Unmapped require an explicit status via the move menu.
 
 The web app opens `/tasks/board?board=42`. Optional parameters include `project`, `priority` (important or unflagged), `status`, `tag` (a hashtag without the leading #), `q`, `focus`, `column` and `card`. Filters operate within a board's saved scope. Moves use the canonical column ID and a zero-based index in the full destination column after removing the moving task.
 
@@ -73,16 +76,39 @@ The web dashboard lives at `/dashboard`. Use `/focus` for task-linked and indepe
 | PUT | `/api/v1/favorites/projects/{id}` | Send `{"favorite":true}` to pin or `{"favorite":false}` to unpin. Returns 204. |
 | POST | `/api/v1/favorites/searches` | Send `{"query":"launch notes"}`. Returns 201 with the saved search. Saving the same trimmed query again returns the same ID. |
 | DELETE | `/api/v1/favorites/searches/{id}` | Remove a saved search. Returns 204. |
+| POST | `/api/v1/favorites/board-searches` | Save a named board search. Returns 201 with the new or existing favorite for these criteria. |
+| DELETE | `/api/v1/favorites/board-searches/{id}` | Remove the named search. Returns 204 and preserves board stars and tasks. |
 
-Each entry has a `kind` (`BOARD`, `PROJECT` or `SEARCH`), an `id` and a `label`. Use the kind and ID together. Board and project IDs refer to the original resources. Searches also include the `query` to open in `/search?q=...`. Use the board favorite endpoint above to pin or unpin a board.
+Each entry has a `kind` (`BOARD`, `PROJECT`, `SEARCH` or `BOARD_SEARCH`), an `id` and a `label`. Use the kind and ID together. Board and project IDs refer to the original resources. Global searches also include the `query` to open in `/search?q=...`. Use the board favorite endpoint above to pin or unpin a board.
 
 Queries must contain 1 to 500 characters after trimming. Invalid requests return 400. Missing or inaccessible projects and saved searches return 404.
+
+### Named board searches
+
+Open **Filters** on a board, choose criteria and enter a name under **Save search to Favorites**. A `BOARD_SEARCH` opens `/tasks/board` with the saved `filters` as URL parameters. Use the same Filters panel to remove a search. The board star and search are independent.
+
+```json
+{
+  "label": "Launch blockers",
+  "filters": {
+    "board": "42",
+    "project": "3",
+    "priority": "important",
+    "status": "BLOCKED",
+    "tag": "launch",
+    "group": "PROJECT",
+    "sprint": "5"
+  }
+}
+```
+
+Send filter values as strings. Omit `board` for All tasks. Other optional fields include `focus` (`work` or `training`) and `q` (task text or ID). Use `project=none` for unassigned work. Search names must be unique within the account and contain 1–80 characters. A search requires at least one criterion beyond the board ID. Unknown fields, including `card`, `column` and arbitrary URLs, return 400. Missing or inaccessible boards, projects and open sprints return 404. Deleting a referenced board or filtered project removes its searches.
 
 ## Swimlanes and work limits
 
 The board accepts `group=PROJECT`, `PRIORITY`, `EPIC` or `CATEGORY`, and `sprint=<open sprint ID>`. Omit either parameter for an ungrouped board or continuous Kanban. These choices stay in the URL with the board filters and open card.
 
-A saved column can include a numeric `wipLimit` from 1 to 9999. Omit it or use null for unlimited work. Each limit counts every card with the matching status in the saved board’s project scope, including cards hidden by the current filter or sprint. Entering any full scope fails with HTTP 400 and an explanation in `message`. Reordering in place and moving work out remain possible. Ordinary task creates, updates, completion, project changes and column moves use the same checks. CSV and JSON imports check the entire batch against each applicable limit. A capacity failure returns 400 before any rows are written.
+A saved column can include a numeric `wipLimit` from 1 to 9999. Omit it or use null for unlimited work. Each limit counts cards across all mapped statuses in the saved board’s project scope, including cards hidden by the current filter or sprint. Entering any full scope fails with HTTP 400 and an explanation in `message`. Reordering in place and moving work out remain possible. Ordinary task creates, updates, completion, project changes and column moves use the same checks. CSV and JSON imports check the entire batch against each applicable limit. A capacity failure returns 400 before any rows are written.
 
 | Method | Path | Result |
 | --- | --- | --- |
