@@ -194,6 +194,13 @@ describe('legacy redirects still resolve', () => {
     // The redirect target's own primary destination ends up active, which only
     // happens if the redirect actually resolved. <Navigate> redirects on an
     // effect, so this settles a tick after the shell first paints.
+    if (to === '/tasks/board' || to === '/tasks/projects') {
+      const name = to === '/tasks/board' ? 'Boards' : 'Projects';
+      const agile = screen.getByRole('navigation', { name: 'Agile' });
+      await waitFor(() => expect(within(agile).getByRole('link', { name })).toHaveAttribute('aria-current', 'page'));
+      expect(within(navFor('Workspaces')).getByRole('link', { name: 'Tasks' })).not.toHaveAttribute('aria-current');
+      return;
+    }
     const rootLabel = appTabs.find(({ path }) => to === path || to.startsWith(`${path}/`))?.label;
     expect(rootLabel).toBeDefined();
     await waitFor(() =>

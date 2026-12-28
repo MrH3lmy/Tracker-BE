@@ -62,6 +62,15 @@ function mockFetch(tasks = TASKS) {
         Promise.resolve(new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 
       if (url.includes('/board-columns')) return json(COLUMNS);
+      if (url.endsWith('/boards')) return json([
+        { id: 8, name: 'Release', projectIds: [7, 9], favorite: true,
+          columns: [{ status: 'IN_PROGRESS', name: 'Building' }, { status: 'NOT_STARTED', name: 'Queue' }] },
+        { id: 9, name: 'Retired project', projectIds: [50], favorite: false, columns: [] },
+      ]);
+      if (url.includes('/projects')) return json([{ id: 7, name: 'Widgets' }, { id: 9, name: 'Shop' }]);
+      if (init?.method === 'GET' && /\/tasks\/\d+$/.test(url)) {
+        return json(tasks.find((task) => url.endsWith('/' + task.id)));
+      }
       if (init?.method === 'PATCH' && /\/tasks\/\d+\/move/.test(url)) {
         moveCalls.push({ url, body: init.body ? JSON.parse(String(init.body)) : null });
         return json({});
@@ -135,6 +144,62 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('BoardPage - named project boards', () => {
+  const tasks = [
+    { ...TASKS[0], title: 'Ship widget #release', projectId: 7, important: true },
+    { ...TASKS[1], title: 'Update listing', projectId: 9 },
+    { ...TASKS[2], title: 'Other project', projectId: 18 },
+    { ...TASKS[0], id: 14, title: 'Personal reminder' },
+  ];
+
+  it('restores scope, custom column order, filters and the same card after closing a preview', async () => {
+    const user = userEvent.setup();
+    const entry = '/tasks/board?board=8&project=7&tag=release&priority=important&status=NOT_STARTED';
+    renderBoard({ tasks, entry });
+    const card = await screen.findByRole('link', { name: tasks[0].title });
+    expect(screen.getAllByRole('region')[0]).toHaveAccessibleName('Building column, 0 tasks');
+    expect(screen.getByRole('region', { name: 'Queue column, 1 task' })).toContainElement(card);
+    expect(screen.getByRole('region', { name: 'Done column, 0 tasks' })).toBeVisible();
+    expect(screen.queryByText('Other project')).toBeNull();
+    await user.click(card);
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Ship widget');
+    expect(screen.getByTestId('location')).toHaveTextContent(entry + '&card=10');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByTestId('location').textContent).toBe(entry);
+    await user.click(screen.getByRole('button', { name: 'Clear board filters' }));
+    expect(screen.getByTestId('location').textContent).toBe('/tasks/board?board=8');
+    expect(screen.getByText('Update listing')).toBeVisible();
+    expect(screen.queryByText('Other project')).toBeNull();
+    expect(screen.queryByText('Personal reminder')).toBeNull();
+  });
+
+  it('never substitutes all tasks when a saved board is missing or inaccessible', async () => {
+    renderBoard({ tasks, entry: '/tasks/board?board=12345' });
+    expect(await screen.findByText('Board unavailable')).toBeVisible();
+    expect(screen.queryByText('Personal reminder')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open all tasks' }));
+    expect(await screen.findByText('Personal reminder')).toBeVisible();
+  });
+
+  it('keeps a deleted project scope empty and explains how to recover it', async () => {
+    renderBoard({ tasks, entry: '/tasks/board?board=9' });
+    await screen.findByText(/A project is unavailable/);
+    expect(screen.getByRole('status', { name: 'Board contents' })).toHaveTextContent('0 tasks');
+    expect(screen.queryByText('Other project')).toBeNull();
+  });
+
+  it('appends after out-of-scope cards and uses the canonical destination ID for a renamed column', async () => {
+    const user = userEvent.setup();
+    const external = { ...TASKS[1], id: 71, title: 'Hidden card', projectId: 18 };
+    renderBoard({ tasks: [...tasks, external], entry: '/tasks/board?board=8' });
+    await user.click(await screen.findByRole('button', { name: /Move "Ship widget/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /Building/ }));
+    await waitFor(() => expect(moveCalls).toHaveLength(1));
+    expect(moveCalls[0].body).toEqual({ status: 'IN_PROGRESS', boardColumnId: 2, position: 2 });
+  });
+});
+
 describe('BoardPage - large columns', () => {
   const work = Array.from({ length: 103 }, (_, position) => ({
     id: position + 100,
@@ -181,7 +246,7 @@ describe('BoardPage - large columns', () => {
     await user.click(within(source).getByRole('button', { name: /Move "Write the migration runbook"/ }));
     await user.click(await screen.findByRole('menuitem', { name: /To do/ }));
     await waitFor(() => expect(moveCalls).toHaveLength(1));
-    expect(moveCalls[0].body).toEqual({ boardColumnId: 1, position: 103 });
+    expect(moveCalls[0].body).toEqual({ boardColumnId: 1, status: 'NOT_STARTED', position: 103 });
   });
 });
 
@@ -203,7 +268,7 @@ describe('BoardPage - movement without dragging (WCAG 2.2 AA, dragging-alternati
     await waitFor(() => expect(moveCalls).toHaveLength(1));
     expect(moveCalls[0].url).toContain('/tasks/10/move');
     // Appended to the end of the destination column, which already holds one task.
-    expect(moveCalls[0].body).toEqual({ boardColumnId: 2, position: 1 });
+    expect(moveCalls[0].body).toEqual({ boardColumnId: 2, status: 'IN_PROGRESS', position: 1 });
   });
 
   it("names the task's current column in the menu and does not offer it as a destination", async () => {

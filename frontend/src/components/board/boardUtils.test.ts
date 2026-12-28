@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { insertionIndex, matchesBoardFilters, readFilters, taskTags } from './boardViews';
 import type { TaskRecord } from '../tasks/taskTypes';
 import type { BoardColumnRecord } from './boardTypes';
 import {
@@ -204,7 +205,7 @@ describe('resolveDrop - what a finished drag actually moves', () => {
   });
 });
 
-describe('fitsAllColumns - the board never scrolls sideways or shows a peek', () => {
+describe('fitsAllColumns - all columns fit without scrolling', () => {
   it('fits every column when the width divides to at least the usable minimum', () => {
     for (const count of [3, 4, 5]) {
       expect(fitsAllColumns(MIN_COLUMN_WIDTH_PX * count, count)).toBe(true);
@@ -257,5 +258,28 @@ describe('fittedColumnWidth', () => {
 
   it('never returns a fraction of a pixel', () => {
     expect(Number.isInteger(fittedColumnWidth(1000, 3))).toBe(true);
+  });
+});
+
+describe('project board ordering and filters', () => {
+  it('translates filtered drops into positions in the stored column after removing the source card', () => {
+    const full = [1, 2, 3, 4, 5].map((id) => task({ id, position: id * 1000, boardColumnId: 10 }));
+    const visible = [full[1], full[3], full[4]];
+    expect(insertionIndex(6, 1, visible, full)).toBe(3);
+    expect(insertionIndex(2, 1, visible, full)).toBe(3);
+    expect(insertionIndex(5, 0, visible, full)).toBe(1);
+    expect(resolveDrop(4, 4, visible, new Map([[10, visible]]))).toBeNull();
+  });
+
+  it('matches complete hashtags, including non-Latin tags, with all other filters applied', () => {
+    const item = task({ id: 14, title: 'Release #Team', description: 'Discuss #تطبيق #next-week',
+      projectId: 5, important: true, status: 'WAITING' });
+    const filters = readFilters(new URLSearchParams('priority=important&status=WAITING&tag=team&project=5&q=%2314'));
+    expect(taskTags(item)).toEqual(['team', 'تطبيق', 'next-week']);
+    expect(matchesBoardFilters(item, filters)).toBe(true);
+    expect(matchesBoardFilters(item, { ...filters, tag: 'tea' })).toBe(false);
+    expect(matchesBoardFilters(item, { ...filters, project: 'none' })).toBe(false);
+    expect(matchesBoardFilters(item, { ...filters, status: 'DONE' })).toBe(false);
+    expect(matchesBoardFilters(item, { ...filters, priority: 'unflagged' })).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { appRoutes, developerTabs, legacyRedirects, type AppRoute } from './router/routes';
 import { useHabitMutations, useHabitsQuery, useSettingsQuery } from './hooks/useApiQueries';
@@ -110,6 +111,7 @@ export default function App() {
 // appear in.
 function AppRoot() {
   const location = useLocation();
+  const { user } = useAuth();
 
   if (UNAUTHENTICATED_PATHS.has(location.pathname)) {
     return (
@@ -120,7 +122,17 @@ function AppRoot() {
     );
   }
 
-  return <AuthenticatedApp />;
+  // A late request from one account cannot repopulate the next account's cache.
+  return <AccountQueries key={user?.id} />;
+}
+
+function AccountQueries() {
+  const [client] = useState(() => new QueryClient());
+  return (
+    <QueryClientProvider client={client}>
+      <AuthenticatedApp />
+    </QueryClientProvider>
+  );
 }
 
 function AuthenticatedApp() {
@@ -278,7 +290,7 @@ function AuthenticatedApp() {
                     <Route key={route.path} path={route.path} element={route.element} />
                   ))}
                   {legacyRedirects.map(({ from, to }) => (
-                    <Route key={`legacy-${from}`} path={from} element={<Navigate to={to} replace />} />
+                    <Route key={`legacy-${from}`} path={from} element={<Navigate to={{ pathname: to, search: location.search, hash: location.hash }} replace />} />
                   ))}
                   {!isDevMode &&
                     developerTabs.map(({ path }) => (

@@ -187,6 +187,7 @@ export function ProjectDetailPage() {
               <ChevronLeft className="h-4 w-4" aria-hidden />
               Back to projects
             </Button>
+            {project && <Button onClick={() => navigate(`/tasks/board?project=${projectId}`)}>Open board</Button>}
             {project && <Button onClick={showEditPanel} disabled={busy}>Edit</Button>}
             {project && <Button variant="danger" onClick={() => setDeleteOpen(true)} disabled={busy}><Trash2 className="h-4 w-4" aria-hidden />Delete</Button>}
           </>
