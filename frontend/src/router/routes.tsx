@@ -19,6 +19,7 @@ import {
   SchedulerPage,
   SearchPage,
   SettingsPage,
+  SprintPage,
   TaskDetailPage,
   TasksPage,
   TodayPage,
@@ -78,6 +79,9 @@ export const developerRoutes: AppRoute[] = [
 
 // Routes that render via the router but do not appear as sidebar tabs.
 export const detailRoutes: AppRoute[] = [
+  { label: 'Backlog', path: '/backlog', element: <SprintPage view="backlog" /> },
+  { label: 'Sprints', path: '/sprints', element: <SprintPage view="sprints" /> },
+  { label: 'Reports', path: '/reports', element: <SprintPage view="reports" /> },
   { label: 'Project Detail', path: '/tasks/projects/:id', element: <ProjectDetailPage /> },
   { label: 'Note Page', path: '/notes/:id', element: <NotePage /> },
   { label: 'Task Detail', path: '/tasks/:id', element: <TaskDetailPage /> },

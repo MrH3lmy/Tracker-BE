@@ -1,6 +1,9 @@
 package com.taskpriority.service;
 
 import com.taskpriority.auth.CurrentUserService;
+import com.taskpriority.board.BoardLaneMoveRequest;
+import com.taskpriority.board.BoardLaneResponse;
+import com.taskpriority.board.BoardMovePolicy;
 import com.taskpriority.common.exception.ResourceNotFoundException;
 import com.taskpriority.model.*;
 import com.taskpriority.project.ProjectActivityService;
@@ -75,6 +78,7 @@ public class TaskService {
         boolean isCreate = task.getId() == null;
         if (isCreate) {
             task.setUserId(userId);
+            lockBoardForMove(userId).checkStatusChange(task, null);
         }
         validateParentTask(task);
         if (task.getStatus() == Status.DONE) {
@@ -97,8 +101,12 @@ public class TaskService {
 
     @Transactional
     public Task updateTask(Long id, UpdateTaskRequest request) {
-        Task existing = findById(id);
+        Long userId = currentUserService.requireUserId();
+        BoardMovePolicy policy = lockBoardForMove(userId);
+        Task existing = lockOwnedTask(userId, id);
+        Status previousStatus = existing.getStatus();
         taskApiMapper.applyUpdateRequest(existing, request);
+        policy.checkStatusChange(existing, previousStatus);
         Task saved = save(existing);
         if (request.dependencyIds() != null) {
             replaceDependencies(saved.getId(), request.dependencyIds());
@@ -176,15 +184,33 @@ public class TaskService {
 
     @Transactional
     public Task updateProject(Long id, Long projectId) {
-        Task task = requireOwnedTask(id);
-        if (projectId != null) {
-            Long userId = currentUserService.requireUserId();
-            if (!projectRepository.existsByUserIdAndId(userId, projectId)) {
-                throw new ResourceNotFoundException("Project with id " + projectId + " not found");
-            }
-        }
+        Long userId = currentUserService.requireUserId();
+        BoardMovePolicy policy = lockBoardForMove(userId);
+        Task task = lockOwnedTask(userId, id);
+        validateProjectChange(userId, task, projectId);
+        policy.checkMove(null, task, task.getStatus(), projectId);
         task.setProjectId(projectId);
         return save(task);
+    }
+
+    private BoardMovePolicy lockBoardForMove(Long userId) {
+        List<SavedBoardView> views = boardColumnRepository.lockLayoutsForMove(userId);
+        if (views.isEmpty()) boardColumnRepository.findFirstByUserIdOrderByIdAsc(userId);
+        return new BoardMovePolicy(views, taskRepository);
+    }
+
+    private Task lockOwnedTask(Long userId, Long id) {
+        return taskRepository.findByUserIdAndIdForUpdate(userId, id)
+                .orElseThrow(() -> new ResourceNotFoundException("Task with id " + id + " not found"));
+    }
+
+    private void validateProjectChange(Long userId, Task task, Long projectId) {
+        if (projectId != null && !projectRepository.existsByUserIdAndId(userId, projectId)) {
+            throw new ResourceNotFoundException("Project with id " + projectId + " not found");
+        }
+        if (!Objects.equals(task.getProjectId(), projectId) && taskDependencyRepository.hasTaskLinks(userId, task.getId())) {
+            throw new IllegalArgumentException("Remove task dependencies before moving it to another project");
+        }
     }
 
     @Transactional
@@ -212,7 +238,11 @@ public class TaskService {
     @Transactional
     public Task addDependency(Long id, DependencyRequest request) {
         Long userId = currentUserService.requireUserId();
-        requireOwnedTask(id);
+        // Do not cache task state before acquiring the endpoint locks. A parallel lane move
+        // could otherwise leave us comparing the previous project from the persistence context.
+        if (!taskRepository.existsByUserIdAndId(userId, id)) {
+            throw new ResourceNotFoundException("Task with id " + id + " not found");
+        }
         Long blocksTaskId = request.blocksTaskId();
         if (id.equals(blocksTaskId)) {
             throw new IllegalArgumentException("A task cannot depend on itself");
@@ -223,10 +253,8 @@ public class TaskService {
 
         Long lowerId = Math.min(id, blocksTaskId);
         Long higherId = Math.max(id, blocksTaskId);
-        Task lower = taskRepository.findByUserIdAndIdForUpdate(userId, lowerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Task with id " + lowerId + " not found"));
-        Task higher = taskRepository.findByUserIdAndIdForUpdate(userId, higherId)
-                .orElseThrow(() -> new ResourceNotFoundException("Task with id " + higherId + " not found"));
+        Task lower = lockOwnedTask(userId, lowerId);
+        Task higher = lockOwnedTask(userId, higherId);
         Task task = id.equals(lowerId) ? lower : higher;
         Task blocksTask = blocksTaskId.equals(lowerId) ? lower : higher;
 
@@ -295,12 +323,15 @@ public class TaskService {
 
     @Transactional
     public Task markComplete(Long id) {
-        Task t = findById(id);
+        Long userId = currentUserService.requireUserId();
+        BoardMovePolicy policy = lockBoardForMove(userId);
+        Task t = lockOwnedTask(userId, id);
         Status fromStatus = t.getStatus();
         LocalDateTime completionTimestamp = LocalDateTime.now();
         t.setStatus(Status.DONE);
         t.setCompletedDate(completionTimestamp);
         recurrenceService.completeRecurringTask(t, completionTimestamp.toLocalDate());
+        policy.checkStatusChange(t, fromStatus);
         Task saved = save(t);
         if (saved.getProjectId() != null) {
             activityService.record(saved.getProjectId(), ActivityEventType.TASK_COMPLETED, ActivityEntityType.TASK,
@@ -315,10 +346,26 @@ public class TaskService {
         return moveTask(id, status, null, null);
     }
 
+    @Transactional(readOnly = true)
+    public List<BoardLaneResponse> boardLanes() {
+        return taskRepository.findBoardLanes(currentUserService.requireUserId());
+    }
+
+    @Transactional
+    public Task moveOnBoard(Long id, BoardLaneMoveRequest request) {
+        return moveTask(id, null, request.boardColumnId(), request.position(), request);
+    }
+
     @Transactional
     public Task moveTask(Long id, Status targetStatus, Long targetBoardColumnId, Integer targetPosition) {
+        return moveTask(id, targetStatus, targetBoardColumnId, targetPosition, null);
+    }
+
+    private Task moveTask(Long id, Status targetStatus, Long targetBoardColumnId, Integer targetPosition,
+                          BoardLaneMoveRequest request) {
         Long userId = currentUserService.requireUserId();
-        Task task = requireOwnedTask(id);
+        BoardMovePolicy policy = lockBoardForMove(userId);
+        Task task = lockOwnedTask(userId, id);
 
         Status resolvedStatus = targetStatus;
         Long resolvedColumnId = targetBoardColumnId;
@@ -333,6 +380,26 @@ public class TaskService {
             resolvedColumnId = boardColumnRepository.findFirstByUserIdAndStatusOrderByPositionAsc(userId, resolvedStatus)
                     .map(BoardColumn::getId)
                     .orElse(null);
+        }
+
+        Long projectId = task.getProjectId();
+        if (request != null && "PROJECT".equals(request.lane())) {
+            projectId = request.projectId();
+            validateProjectChange(userId, task, projectId);
+        }
+        policy.checkMove(request == null ? null : request.boardId(), task,
+                resolvedStatus == null ? task.getStatus() : resolvedStatus, projectId);
+        if (request != null) {
+            switch (request.lane()) {
+                case null -> {
+                    if (request.value() != null) throw new IllegalArgumentException("A lane value requires a lane");
+                }
+                case "PROJECT" -> task.setProjectId(projectId);
+                case "PRIORITY" -> task.setImportant(request.important());
+                case "EPIC" -> task.setBoardEpic(request.label());
+                case "CATEGORY" -> task.setBoardCategory(request.label());
+                default -> throw new IllegalArgumentException("Unknown board lane");
+            }
         }
 
         if (resolvedStatus != null) {

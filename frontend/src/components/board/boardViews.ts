@@ -6,6 +6,7 @@ import type { TaskStatus } from '../../validation/taskStatus';
 export interface BoardViewColumn {
   name: string;
   status: TaskStatus;
+  wipLimit?: number | null;
 }
 
 export interface BoardInput {
@@ -40,9 +41,9 @@ export type Filters = ReturnType<typeof readFilters>;
 export function boardColumns(columns: BoardColumnRecord[], board?: BoardView) {
   if (!board) return columns;
   const byStatus = new Map(columns.map((column) => [column.status, column]));
-  const mapped = board.columns.flatMap(({ name, status }) => {
+  const mapped = board.columns.flatMap(({ name, status, wipLimit }) => {
     const column = byStatus.get(status);
-    return column ? [{ ...column, name }] : [];
+    return column ? [{ ...column, name, wipLimit }] : [];
   });
   const ids = new Set(mapped.map((column) => column.id));
   return [...mapped, ...columns.filter((column) => !ids.has(column.id))];

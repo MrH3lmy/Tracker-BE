@@ -11,6 +11,10 @@ import java.util.List;
 
 public interface TaskDependencyRepository extends JpaRepository<TaskDependency, Long> {
     List<TaskDependency> findByUserId(Long userId);
+
+    @Query("select count(d) > 0 from TaskDependency d where d.userId = :userId " +
+            "and (d.task.id = :taskId or d.blocksTask.id = :taskId)")
+    boolean hasTaskLinks(@Param("userId") Long userId, @Param("taskId") Long taskId);
     List<TaskDependency> findByUserIdAndTaskId(Long userId, Long taskId);
     List<TaskDependency> findByUserIdAndBlocksTaskId(Long userId, Long blocksTaskId);
     List<TaskDependency> findByUserIdAndTaskIdIn(Long userId, Collection<Long> taskIds);

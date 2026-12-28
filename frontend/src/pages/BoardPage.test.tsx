@@ -61,10 +61,21 @@ function mockFetch(tasks = TASKS) {
       const json = (data: unknown) =>
         Promise.resolve(new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 
+      if (url.endsWith('/sprints')) return json([
+        { id: 6, name: 'Launch', state: 'PLANNED', startDate: '2027-01-02', endDate: '2027-01-15',
+          taskIds: [10, 13], completedTaskIds: [], carriedTaskIds: [], focusMinutes: 0 },
+      ]);
+      if (url.endsWith('/board-lanes')) return json([{ taskId: 10, epic: 'Shipping', category: null }]);
+      if (init?.method === 'POST' && url.includes('/board-lanes/')) {
+        moveCalls.push({ url, body: JSON.parse(String(init.body)) });
+        return json(tasks[0]);
+      }
       if (url.includes('/board-columns')) return json(COLUMNS);
       if (url.endsWith('/boards')) return json([
         { id: 8, name: 'Release', projectIds: [7, 9], favorite: true,
           columns: [{ status: 'IN_PROGRESS', name: 'Building' }, { status: 'NOT_STARTED', name: 'Queue' }] },
+        { id: 11, name: 'At capacity', projectIds: [7, 9], favorite: false,
+          columns: [{ status: 'IN_PROGRESS', name: 'Building', wipLimit: 1 }] },
         { id: 9, name: 'Retired project', projectIds: [50], favorite: false, columns: [] },
       ]);
       if (url.includes('/projects')) return json([{ id: 7, name: 'Widgets' }, { id: 9, name: 'Shop' }]);
@@ -151,6 +162,75 @@ describe('BoardPage - named project boards', () => {
     { ...TASKS[2], title: 'Other project', projectId: 18 },
     { ...TASKS[0], id: 14, title: 'Personal reminder' },
   ];
+
+  it('intersects sprint membership and project scope and retains grouping through preview', async () => {
+    const user = userEvent.setup();
+    const entry = '/tasks/board?board=8&sprint=6&group=EPIC';
+    renderBoard({ tasks, entry });
+    const cell = await screen.findByRole('region', { name: 'Shipping, Queue column, 1 task' });
+    expect(screen.queryByText('Update listing')).toBeNull();
+    expect(screen.queryByText('Other project')).toBeNull();
+    await user.click(within(cell).getByRole('link', { name: tasks[0].title }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Ship widget');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe(entry));
+    await user.click(screen.getByRole('button', { name: 'Shipping, 1 task' }));
+    expect(screen.queryByRole('link', { name: tasks[0].title })).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Board mode'), '');
+    expect(await screen.findByText('Update listing')).toBeVisible();
+  });
+
+  it('keeps a missing sprint empty until the user returns to Kanban', async () => {
+    const user = userEvent.setup();
+    renderBoard({ tasks, entry: '/tasks/board?board=8&sprint=404' });
+    const back = await screen.findByRole('button', { name: 'Return to Kanban' });
+    expect(screen.queryByText('Update listing')).toBeNull();
+    await user.click(back);
+    expect(await screen.findByText('Update listing')).toBeVisible();
+    expect(screen.queryByText('Other project')).toBeNull();
+  });
+
+  it('counts filtered-out and out-of-sprint work against the limit and disables full targets', async () => {
+    const user = userEvent.setup();
+    renderBoard({ tasks, entry: '/tasks/board?board=11&project=7&sprint=6&group=PROJECT' });
+    expect(await screen.findByLabelText('Building work limit, 1 of 1 across the board')).toHaveTextContent('Full 1/1');
+    expect(screen.queryByText('Update listing')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Move "Ship widget/ }));
+    expect(await screen.findByRole('menuitem', { name: /Building/ })).toHaveAttribute('aria-disabled', 'true');
+    expect(moveCalls).toHaveLength(0);
+  });
+
+  it('requires explicit confirmation before a combined column and project move', async () => {
+    const user = userEvent.setup();
+    renderBoard({ tasks, entry: '/tasks/board?board=8&group=PROJECT' });
+    await user.click(await screen.findByRole('button', { name: /Move "Ship widget/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /Move across lanes/ }));
+    const modal = within(await screen.findByRole('dialog'));
+    await user.selectOptions(modal.getByLabelText('Destination column'), '2');
+    await user.selectOptions(modal.getByLabelText('Project'), '9');
+    expect(moveCalls).toHaveLength(0);
+    expect(modal.queryByRole('option', { name: 'Unassigned' })).toBeNull();
+    await user.click(modal.getByRole('button', { name: 'Confirm reassignment' }));
+    await waitFor(() => expect(moveCalls).toEqual([{
+      url: expect.stringMatching(/board-lanes\/10\/move$/),
+      body: { boardId: 8, boardColumnId: 2, lane: 'PROJECT', value: '9', position: 1 },
+    }]));
+  });
+
+  it('bounds mounted rows and cards per cell on high-cardinality boards', async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      ...tasks[1], id: index + 50, title: 'Item ' + index, projectId: index < 15 ? 7 : index, position: index,
+    }));
+    renderBoard({ tasks: many, entry: '/tasks/board?group=PROJECT' });
+    const more = await screen.findByRole('button', { name: 'Show more lanes (8 of 18)' });
+    expect(screen.getAllByRole('region')).toHaveLength(8 * COLUMNS.length);
+    await user.click(more);
+    const cell = await screen.findByRole('region', { name: 'Widgets, In progress column, 15 tasks' });
+    expect(within(cell).getAllByRole('article')).toHaveLength(3);
+    await user.click(within(cell).getByRole('button', { name: /Show more tasks/ }));
+    expect(within(cell).getAllByRole('article')).toHaveLength(6);
+  });
 
   it('restores scope, custom column order, filters and the same card after closing a preview', async () => {
     const user = userEvent.setup();

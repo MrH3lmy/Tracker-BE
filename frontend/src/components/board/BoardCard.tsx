@@ -72,6 +72,7 @@ export interface BoardCardShellProps {
   columns: BoardColumnRecord[];
   onMove: (columnId: number) => void;
   onPreview?: (id: number) => void;
+  onLaneMove?: (task: TaskRecord) => void;
   projectName?: string;
   busy?: boolean;
   /** Drag activator, supplied by the sortable wrapper. Omitted in the drag overlay. */
@@ -91,6 +92,7 @@ export const BoardCardShell = memo(function BoardCardShell({
   columns,
   onMove,
   onPreview,
+  onLaneMove,
   projectName,
   busy = false,
   dragHandle,
@@ -251,6 +253,7 @@ export const BoardCardShell = memo(function BoardCardShell({
           taskTitle={task.title}
           columns={columns}
           currentColumnId={task.boardColumnId}
+          onLaneMove={onLaneMove ? () => onLaneMove(task) : undefined}
           onMove={onMove}
           disabled={busy}
           size="md"
@@ -266,13 +269,15 @@ export interface BoardCardProps {
   columns: BoardColumnRecord[];
   onMove: (columnId: number) => void;
   onPreview?: (id: number) => void;
+  onLaneMove?: (task: TaskRecord) => void;
   projectName?: string;
   busy?: boolean;
 }
 
-export function BoardCard({ task, columns, onMove, onPreview, projectName, busy = false }: BoardCardProps) {
+export function BoardCard({ task, columns, onMove, onPreview, onLaneMove, projectName, busy = false }: BoardCardProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
+    disabled: busy,
   });
 
   return (
@@ -289,6 +294,7 @@ export function BoardCard({ task, columns, onMove, onPreview, projectName, busy 
         columns={columns}
         onMove={onMove}
         onPreview={onPreview}
+        onLaneMove={onLaneMove}
         projectName={projectName}
         busy={busy}
         placeholder={isDragging}

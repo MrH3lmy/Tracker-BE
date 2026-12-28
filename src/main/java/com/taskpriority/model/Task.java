@@ -119,6 +119,12 @@ public class Task {
     @Column(name = "follow_up_date")
     private LocalDate followUpDate;
 
+    @Column(name = "board_epic", length = 80)
+    private String boardEpic;
+
+    @Column(name = "board_category", length = 80)
+    private String boardCategory;
+
     @Column(name = "board_column_id")
     private Long boardColumnId;
 
@@ -234,6 +240,10 @@ public class Task {
     public void setWaitingOn(String waitingOn) { this.waitingOn = waitingOn; }
     public LocalDate getFollowUpDate() { return followUpDate; }
     public void setFollowUpDate(LocalDate followUpDate) { this.followUpDate = followUpDate; }
+    public String getBoardEpic() { return boardEpic; }
+    public void setBoardEpic(String boardEpic) { this.boardEpic = boardEpic; }
+    public String getBoardCategory() { return boardCategory; }
+    public void setBoardCategory(String boardCategory) { this.boardCategory = boardCategory; }
     public Long getBoardColumnId() { return boardColumnId; }
     public void setBoardColumnId(Long boardColumnId) { this.boardColumnId = boardColumnId; }
     public int getPosition() { return position; }

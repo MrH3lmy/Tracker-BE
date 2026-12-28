@@ -145,13 +145,13 @@ export function BoardSettingsDialog({
             </fieldset>
             <fieldset className="min-w-0">
               <legend className="text-sm font-semibold text-fg">Columns</legend>
-              <p className="mt-1 mb-3 text-xs text-fg-muted">Rename and reorder columns. Moving a task sets its status to the one shown here.</p>
+              <p className="mt-1 mb-3 text-xs text-fg-muted">Moving a card sets its status. Optional work limits count all tasks on this board, even when filtered. Leave blank for unlimited.</p>
               <ol className="space-y-2">
                 {columns.map((column, index) => {
                   const status = formatEnumLabel(column.status);
                   return (
-                    <li key={column.status} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 sm:grid-cols-[7rem_minmax(0,1fr)_auto]">
-                      <label className="col-span-2 text-[13px] font-medium text-fg-muted sm:col-span-1" htmlFor={`${formId}-${column.status}`}>
+                    <li key={column.status} className="grid grid-cols-[minmax(0,1fr)_4.5rem_auto] items-center gap-x-1 gap-y-1 sm:grid-cols-[6rem_minmax(0,1fr)_5rem_auto] sm:gap-x-2">
+                      <label className="col-span-3 text-[13px] font-medium text-fg-muted sm:col-span-1" htmlFor={`${formId}-${column.status}`}>
                         {status} <span className="sr-only">column name</span>
                       </label>
                       <Input
@@ -160,6 +160,21 @@ export function BoardSettingsDialog({
                         maxLength={40}
                         value={column.name}
                         onChange={(event) => setColumns(columns.map((item) => item === column ? { ...item, name: event.target.value } : item))}
+                      />
+                      <Input
+                        type="number"
+                        aria-label={`${status} work limit`}
+                        title="Maximum cards in this column"
+                        min={1}
+                        max={9999}
+                        step={1}
+                        placeholder="Limit"
+                        className="px-1.5"
+                        value={column.wipLimit ?? ''}
+                        onChange={(event) => {
+                          const limit = event.target.value === '' ? null : Number(event.target.value);
+                          setColumns(columns.map((item) => item === column ? { ...item, wipLimit: limit } : item));
+                        }}
                       />
                       <div className="flex items-center">
                         <Button variant="ghost" iconOnly aria-label={`Move ${status} up`} disabled={index === 0} onClick={() => moveColumn(index, -1)}>

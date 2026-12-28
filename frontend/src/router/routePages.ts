@@ -20,6 +20,7 @@ export const ProjectDetailPage = lazy(() => import('../pages/ProjectDetailPage')
 export const ProjectsPage = lazy(() => import('../pages/ProjectsPage').then((module) => ({ default: module.ProjectsPage })));
 export const SchedulerPage = lazy(() => import('../pages/SchedulerPage').then((module) => ({ default: module.SchedulerPage })));
 export const SearchPage = lazy(() => import('../pages/SearchPage').then((module) => ({ default: module.SearchPage })));
+export const SprintPage = lazy(() => import('../pages/SprintPage').then((module) => ({ default: module.SprintPage })));
 export const SettingsPage = lazy(() => import('../pages/SettingsPage').then((module) => ({ default: module.SettingsPage })));
 export const TaskDetailPage = lazy(() => import('../pages/TaskDetailPage').then((module) => ({ default: module.TaskDetailPage })));
 export const TasksPage = lazy(() => import('../pages/TasksPage').then((module) => ({ default: module.TasksPage })));

@@ -60,7 +60,7 @@ async function renderAppAt(path: string, { fullSidebar = true } = {}) {
 }
 
 /** The shell's primary navigation is split into labelled groups, not one flat list. */
-function navFor(label: 'Workspaces' | 'Manage') {
+function navFor(label: 'Workspaces' | 'Manage' | 'Analytics' | 'Agile') {
   return screen.getByRole('navigation', { name: label });
 }
 
@@ -90,10 +90,16 @@ describe('shell navigation architecture', () => {
     await renderAppAt('/today');
 
     const workspaces = navFor('Workspaces');
-    for (const label of ['Today', 'Tasks', 'Habits', 'Notes', 'Calendar', 'Insights']) {
+    for (const label of ['Today', 'Tasks', 'Habits', 'Notes', 'Calendar']) {
       expect(within(workspaces).getByRole('link', { name: label })).toBeInTheDocument();
     }
 
+    for (const label of ['Boards', 'Projects', 'Backlog', 'Sprints']) {
+      expect(within(navFor('Agile')).getByRole('link', { name: label })).toBeVisible();
+    }
+    for (const label of ['Reports', 'Insights', 'Weekly Review']) {
+      expect(within(navFor('Analytics')).getByRole('link', { name: label })).toBeVisible();
+    }
     const manage = navFor('Manage');
     for (const label of ['Search', 'Settings', 'Import']) {
       expect(within(manage).getByRole('link', { name: label })).toBeInTheDocument();
@@ -130,11 +136,16 @@ describe('active route indication', () => {
     ['/notes', 'Notes', 'Calendar'],
     ['/calendar', 'Calendar', 'Notes'],
     ['/insights', 'Insights', 'Today'],
+    ['/backlog', 'Backlog', 'Tasks'],
+    ['/sprints', 'Sprints', 'Calendar'],
+    ['/reports', 'Reports', 'Today'],
   ])('marks only the active destination on %s', async (path, active, inactive) => {
     await renderAppAt(path);
     const workspaces = navFor('Workspaces');
 
-    expect(within(workspaces).getByRole('link', { name: active })).toHaveAttribute('aria-current', 'page');
+    const group = ['Reports', 'Insights'].includes(active) ? navFor('Analytics')
+      : ['Backlog', 'Sprints'].includes(active) ? navFor('Agile') : workspaces;
+    expect(within(group).getByRole('link', { name: active })).toHaveAttribute('aria-current', 'page');
     expect(within(workspaces).getByRole('link', { name: inactive })).not.toHaveAttribute('aria-current');
   });
 
