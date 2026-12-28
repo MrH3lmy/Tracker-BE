@@ -1,10 +1,13 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { cn } from '../ui';
+import { Button, cn } from '../ui';
 import { Inbox } from '../ui/icons';
 import { BoardCard } from './BoardCard';
 import type { BoardColumnRecord, BoardColumnModel } from './boardTypes';
 import { blockedShare } from './boardUtils';
+
+const CARD_BATCH_SIZE = 50;
 
 export interface BoardColumnProps {
   model: BoardColumnModel;
@@ -47,9 +50,22 @@ export function BoardColumn({
   const { column, tasks, counts } = model;
   const { setNodeRef, isOver } = useDroppable({ id: `column-${column.id}`, data: { columnId: column.id } });
   const share = blockedShare(counts);
+  const sectionRef = useRef<HTMLElement>(null);
+  const [limit, setLimit] = useState(CARD_BATCH_SIZE);
+  // Only mounted cards participate in dnd-kit. Counts and drop positions still use the full column.
+  const visibleTasks = useMemo(() => tasks.slice(0, limit), [tasks, limit]);
+  const visibleIds = useMemo(() => visibleTasks.map((task) => task.id), [visibleTasks]);
+
+  useLayoutEffect(() => {
+    // Continue keyboard navigation at the first revealed task, even when the button disappears.
+    if (limit === CARD_BATCH_SIZE) return;
+    const firstNewCard = sectionRef.current?.getElementsByTagName('article')[limit - CARD_BATCH_SIZE];
+    firstNewCard?.querySelector('a')?.focus();
+  }, [limit]);
 
   return (
     <section
+      ref={sectionRef}
       aria-label={`${column.name} column, ${counts.total} ${counts.total === 1 ? 'task' : 'tasks'}`}
       className={cn(
         // A grid track, not a fixed-width rail item: `min-w-0` lets the track
@@ -119,9 +135,9 @@ export function BoardColumn({
           dragActive && isOver && 'bg-brand-soft outline-2 outline-offset-[-2px] outline-dashed outline-brand',
         )}
       >
-        <SortableContext items={tasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>
-          {tasks.length > 0 ? (
-            tasks.map((task) => (
+        <SortableContext items={visibleIds} strategy={verticalListSortingStrategy}>
+          {visibleTasks.length > 0 ? (
+            visibleTasks.map((task) => (
               <BoardCard
                 key={task.id}
                 task={task}
@@ -148,6 +164,15 @@ export function BoardColumn({
             </div>
           )}
         </SortableContext>
+        {visibleTasks.length < tasks.length && (
+          <Button
+            disabled={dragActive}
+            onClick={() => setLimit((current) => current + CARD_BATCH_SIZE)}
+            aria-label={`Show more tasks in ${column.name}, ${visibleTasks.length} of ${counts.total} shown`}
+          >
+            Show more ({visibleTasks.length} of {counts.total})
+          </Button>
+        )}
       </div>
     </section>
   );

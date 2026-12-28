@@ -46,7 +46,6 @@ export function NotesPage() {
   const navigate = useNavigate();
   const collectionsQuery = useNoteCollectionsQuery();
   const savedViewsQuery = useNoteSavedViewsQuery();
-  const tasksQuery = useTasksQuery("active");
   const projectsQuery = useProjectsQuery();
 
   const collections = useMemo(
@@ -60,10 +59,6 @@ export function NotesPage() {
   const projects = useMemo<ProjectRecord[]>(
     () => (Array.isArray(projectsQuery.data?.data) ? projectsQuery.data.data : []),
     [projectsQuery.data],
-  );
-  const availableTasks = useMemo<TaskRecord[]>(
-    () => (Array.isArray(tasksQuery.data?.data) ? tasksQuery.data.data : []),
-    [tasksQuery.data],
   );
 
   const {
@@ -94,7 +89,6 @@ export function NotesPage() {
     createTaskLink, deleteTaskLink, restoreNoteVersion, createSavedView, deleteSavedView,
   } = useNoteMutations();
 
-  const taskTitleById = useMemo(() => new Map(availableTasks.map((task) => [task.id, task.title])), [availableTasks]);
   const projectTitleById = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
 
   const notes = useMemo<NoteRecord[]>(() => {
@@ -105,6 +99,16 @@ export function NotesPage() {
       return orderDelta === 0 ? first.id - second.id : orderDelta;
     });
   }, [linkedTaskId, notesQuery.data]);
+
+  const tasksQuery = useTasksQuery(
+    "active",
+    Boolean(linkedTaskId || convertDraft) || notes.some((note) => note.taskId || note.taskLinks?.length),
+  );
+  const availableTasks = useMemo<TaskRecord[]>(
+    () => (Array.isArray(tasksQuery.data?.data) ? tasksQuery.data.data : []),
+    [tasksQuery.data],
+  );
+  const taskTitleById = useMemo(() => new Map(availableTasks.map((task) => [task.id, task.title])), [availableTasks]);
 
   const {
     versionHistoryNoteId, setVersionHistoryNoteId, setSelectedVersionId, noteVersionsQuery,

@@ -1,27 +1,29 @@
 import type { ReactElement } from 'react';
 import type { SectionTabItem } from '../components/SectionTabs';
-import { BoardPage } from '../pages/BoardPage';
-import { CalendarPage } from '../pages/CalendarPage';
-import { CalendarWeekPage } from '../pages/CalendarWeekPage';
-import { DeveloperToolsPage } from '../pages/DeveloperToolsPage';
-import { HabitAnalysisPage } from '../pages/HabitAnalysisPage';
-import { HabitsPage } from '../pages/HabitsPage';
-import { ImportPage } from '../pages/ImportPage';
-import { InsightsPage } from '../pages/InsightsPage';
-import { MatrixPage } from '../pages/MatrixPage';
-import { NotePage } from '../pages/NotePage';
-import { NotesPage } from '../pages/NotesPage';
-import { PlaceholderPage } from '../pages/PlaceholderPage';
-import { PlanningPage } from '../pages/PlanningPage';
-import { ProjectDetailPage } from '../pages/ProjectDetailPage';
-import { ProjectsPage } from '../pages/ProjectsPage';
-import { SchedulerPage } from '../pages/SchedulerPage';
-import { SearchPage } from '../pages/SearchPage';
-import { SettingsPage } from '../pages/SettingsPage';
-import { TaskDetailPage } from '../pages/TaskDetailPage';
-import { TasksPage } from '../pages/TasksPage';
-import { TodayPage } from '../pages/TodayPage';
-import { WeeklyReviewPage } from '../pages/WeeklyReviewPage';
+import {
+  BoardPage,
+  CalendarPage,
+  CalendarWeekPage,
+  DeveloperToolsPage,
+  HabitAnalysisPage,
+  HabitsPage,
+  ImportPage,
+  InsightsPage,
+  MatrixPage,
+  NotePage,
+  NotesPage,
+  PlaceholderPage,
+  PlanningPage,
+  ProjectDetailPage,
+  ProjectsPage,
+  SchedulerPage,
+  SearchPage,
+  SettingsPage,
+  TaskDetailPage,
+  TasksPage,
+  TodayPage,
+  WeeklyReviewPage,
+} from './routePages';
 
 export interface AppRoute {
   label: string;

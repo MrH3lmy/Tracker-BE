@@ -24,6 +24,57 @@ interface PendingClipboardImage {
   fileName: string;
 }
 
+async function encodePng(canvas: HTMLCanvasElement): Promise<Blob> {
+  try {
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("Could not convert the screenshot to PNG.");
+    return blob;
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
+// The display stream belongs to a single frame, never to the crop dialog.
+async function captureFrame(signal: AbortSignal) {
+  const video = document.createElement("video");
+  const listeners = new AbortController();
+  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+  try {
+    // The native chooser can finish after the Notes page has unmounted.
+    signal.throwIfAborted();
+    const [track] = stream.getVideoTracks();
+    if (!track) throw new Error("No video track was returned from screen capture.");
+
+    video.srcObject = stream;
+    video.muted = true;
+    video.playsInline = true;
+    await new Promise<void>((resolve, reject) => {
+      const options = { signal: listeners.signal };
+      const stopped = () => reject(new Error("Screen capture ended before a frame was available."));
+      signal.addEventListener("abort", () => reject(signal.reason), options);
+      track.addEventListener("ended", stopped, options);
+      video.addEventListener("error", stopped, options);
+      video.addEventListener("loadeddata", () => resolve(), options);
+      video.play().then(() => {
+        if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) resolve();
+      }, reject);
+    });
+    signal.throwIfAborted();
+    const settings = track.getSettings();
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth || settings.width || 1;
+    canvas.height = video.videoHeight || settings.height || 1;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not prepare the screenshot canvas.");
+    context.drawImage(video, 0, 0);
+    return canvas;
+  } finally {
+    listeners.abort();
+    stream.getTracks().forEach((track) => track.stop());
+    video.srcObject = null;
+  }
+}
+
 function extractCreatedNoteId(data: unknown): number | null {
   if (data && typeof data === "object" && "id" in data) {
     const id = Number((data as { id?: unknown }).id);
@@ -107,7 +158,7 @@ export function useNoteScreenshots({
   const [cropOverlay, setCropOverlay] = useState<CropOverlayState | null>(null);
   const screenshotFileInputs = useRef<Record<number, HTMLInputElement | null>>({});
   const cropImageRef = useRef<HTMLImageElement | null>(null);
-  const cropOverlayRef = useRef<CropOverlayState | null>(null);
+  const captureRef = useRef<AbortController | null>(null);
   const screenshotNoteHandlerRef = useRef<() => Promise<void>>(async () => undefined);
 
   const isUploadPending = uploadScreenshot.isPending;
@@ -155,23 +206,17 @@ export function useNoteScreenshots({
   };
 
   const cancelCropOverlay = (message = "Screenshot area selection was cancelled.") => {
-    setCropOverlay((current) => {
-      current?.reject(new Error(message));
-      return null;
-    });
+    captureRef.current?.abort(new Error(message));
   };
 
   const confirmCropOverlay = async () => {
-    if (!cropOverlay) return;
+    const sourceImage = cropImageRef.current;
+    if (!cropOverlay || !sourceImage) return;
 
     const selection = getNormalizedSelection(cropOverlay.selection);
     if (!selection) return;
 
     try {
-      const sourceImage = new Image();
-      sourceImage.src = cropOverlay.imageSrc;
-      await sourceImage.decode();
-
       const cropWidth = Math.max(1, Math.round(selection.width));
       const cropHeight = Math.max(1, Math.round(selection.height));
       const canvas = document.createElement("canvas");
@@ -192,20 +237,15 @@ export function useNoteScreenshots({
         cropHeight,
       );
 
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/png"),
-      );
-      if (!blob) throw new Error("Could not convert the cropped screenshot to PNG.");
+      const blob = await encodePng(canvas);
 
       cropOverlay.resolve({
         file: new File([blob], cropOverlay.fileName, { type: "image/png" }),
         width: cropWidth,
         height: cropHeight,
       });
-      setCropOverlay(null);
     } catch (error) {
       cropOverlay.reject(error);
-      setCropOverlay(null);
     }
   };
 
@@ -216,40 +256,18 @@ export function useNoteScreenshots({
       throw new Error(SCREEN_CAPTURE_UNAVAILABLE_MESSAGE);
     }
 
-    let stream: MediaStream | null = null;
+    const controller = new AbortController();
+    captureRef.current = controller;
+    const { signal } = controller;
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
-      const [track] = stream.getVideoTracks();
-      if (!track)
-        throw new Error("No video track was returned from screen capture.");
-
-      const video = document.createElement("video");
-      video.srcObject = stream;
-      video.muted = true;
-      video.playsInline = true;
-      await video.play();
-
-      await new Promise<void>((resolve) => {
-        if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-          resolve();
-          return;
-        }
-        video.addEventListener("loadeddata", () => resolve(), { once: true });
-      });
-
-      const settings = track.getSettings();
-      const width = video.videoWidth || settings.width || 1;
-      const height = video.videoHeight || settings.height || 1;
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("Could not prepare the screenshot canvas.");
-      context.drawImage(video, 0, 0, width, height);
-
-      const imageSrc = canvas.toDataURL("image/png");
-      return await new Promise<{ file: File; width: number; height: number }>(
-        (resolve, reject) => {
+      const canvas = await captureFrame(signal);
+      const { width, height } = canvas;
+      const frame = await encodePng(canvas);
+      signal.throwIfAborted();
+      const imageSrc = URL.createObjectURL(frame);
+      try {
+        return await new Promise<{ file: File; width: number; height: number }>((resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
           setCropOverlay({
             fileName,
             imageSrc,
@@ -260,8 +278,10 @@ export function useNoteScreenshots({
             resolve,
             reject,
           });
-        },
-      );
+        });
+      } finally {
+        URL.revokeObjectURL(imageSrc);
+      }
     } catch (error) {
       if (
         error instanceof DOMException &&
@@ -271,7 +291,8 @@ export function useNoteScreenshots({
       }
       throw error;
     } finally {
-      stream?.getTracks().forEach((track) => track.stop());
+      captureRef.current = null;
+      setCropOverlay(null);
     }
   };
 
@@ -450,7 +471,7 @@ export function useNoteScreenshots({
       !Number.isFinite(taskId) ||
       isBusy ||
       isUploadPending ||
-      isCapturePending
+      isCapturePending || captureRef.current
     )
       return;
 
@@ -524,7 +545,7 @@ export function useNoteScreenshots({
   };
 
   const handleTakeScreenshot = async (note: NoteRecord) => {
-    if (isUploadPending || isCapturePending) return;
+    if (isUploadPending || isCapturePending || captureRef.current) return;
 
     if (!navigator.mediaDevices?.getDisplayMedia) {
       setScreenshotMessage(
@@ -638,7 +659,8 @@ export function useNoteScreenshots({
   };
 
   const setScreenshotFileInput = (noteId: number, element: HTMLInputElement | null) => {
-    screenshotFileInputs.current[noteId] = element;
+    if (element) screenshotFileInputs.current[noteId] = element;
+    else delete screenshotFileInputs.current[noteId];
   };
 
   const handleScreenshotSubmit = (
@@ -679,12 +701,8 @@ export function useNoteScreenshots({
   });
 
   useEffect(() => {
-    cropOverlayRef.current = cropOverlay;
-  }, [cropOverlay]);
-
-  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && cropOverlayRef.current) {
+      if (event.key === "Escape" && captureRef.current) {
         event.preventDefault();
         cancelCropOverlay();
         return;
@@ -709,7 +727,10 @@ export function useNoteScreenshots({
     };
 
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      captureRef.current?.abort();
+    };
   }, []);
 
   return {

@@ -112,13 +112,20 @@ export const queryKeys = {
 
 const taskPathByTab: Record<TaskTab, string> = { active: '/api/v1/tasks', archive: '/api/v1/tasks/archive', duplicates: '/api/v1/tasks/duplicates' };
 
-export const useTasksQuery = (tab: TaskTab) => useQuery({ queryKey: queryKeys.tasks(tab), queryFn: () => apiJson<TaskRecord[]>('GET', taskPathByTab[tab]) });
+export const useTasksQuery = (tab: TaskTab, enabled = true) => useQuery({
+  queryKey: queryKeys.tasks(tab),
+  queryFn: ({ signal }) => apiJson<TaskRecord[]>('GET', taskPathByTab[tab], undefined, { signal }),
+  enabled,
+  // A list can span many pages. Keep it for quick navigation, then release inactive lists.
+  gcTime: 60_000,
+});
 export const useTaskBlockersQuery = () => useQuery({ queryKey: queryKeys.taskBlockers, queryFn: () => apiJson<unknown>('GET', '/api/v1/tasks/blockers') });
 export const useBoardColumnsQuery = () => useQuery({ queryKey: queryKeys.boardColumns, queryFn: () => apiJson<BoardColumnRecord[]>('GET', '/api/v1/board-columns') });
 export const useTaskDetailQuery = (id: number, enabled = true) => useQuery({ queryKey: queryKeys.taskDetail(id), queryFn: () => apiJson<TaskDetailRecord>('GET', `/api/v1/tasks/${id}/detail`), enabled });
 export const useNotesQuery = (filters: NotesQueryFilters = {}) => useQuery({
   queryKey: queryKeys.notes(filters),
-  queryFn: () => {
+  gcTime: 30_000,
+  queryFn: ({ signal }) => {
     const params = new URLSearchParams();
     const q = filters.q?.trim();
     if (q) params.set('q', q);
@@ -142,7 +149,7 @@ export const useNotesQuery = (filters: NotesQueryFilters = {}) => useQuery({
     if (filters.projectId !== undefined && String(filters.projectId).trim() !== '') params.set('projectId', String(filters.projectId).trim());
     if (filters.noteType && filters.noteType !== 'all') params.set('type', filters.noteType);
     const query = params.toString();
-    return apiJson<NoteRecord[]>('GET', `/api/v1/notes${query ? `?${query}` : ''}`);
+    return apiJson<NoteRecord[]>('GET', `/api/v1/notes${query ? `?${query}` : ''}`, undefined, { signal });
   },
 });
 export const useNoteQuery = (id: number, enabled = true) => useQuery({
@@ -168,7 +175,8 @@ export const useCalendarMonthTasksQuery = (year: string, month: string, enabled 
 export const useSchedulerWeekQuery = (startDate: string, enabled = true) => useQuery({ queryKey: queryKeys.schedulerWeek(startDate), queryFn: () => apiJson<unknown>('GET', `/api/v1/scheduler/week?startDate=${encodeURIComponent(startDate)}`), enabled });
 export const useSearchQuery = (filters: SearchFilters, enabled: boolean) => useQuery({
   queryKey: queryKeys.search(filters),
-  queryFn: () => {
+  gcTime: 30_000,
+  queryFn: ({ signal }) => {
     const params = new URLSearchParams();
     if (filters.q?.trim()) params.set('q', filters.q.trim());
     if (filters.type) params.set('type', filters.type);
@@ -178,7 +186,7 @@ export const useSearchQuery = (filters: SearchFilters, enabled: boolean) => useQ
     if (filters.tag) params.set('tag', filters.tag);
     if (filters.page !== undefined) params.set('page', String(filters.page));
     if (filters.size !== undefined) params.set('size', String(filters.size));
-    return apiJson<SearchResponseRecord>('GET', `/api/v1/search?${params.toString()}`);
+    return apiJson<SearchResponseRecord>('GET', `/api/v1/search?${params.toString()}`, undefined, { signal });
   },
   enabled,
 });

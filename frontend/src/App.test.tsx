@@ -74,6 +74,18 @@ afterEach(() => {
 });
 
 describe('shell navigation architecture', () => {
+  it('loads parent tasks only when Quick Capture needs its task picker', async () => {
+    const user = userEvent.setup();
+    await renderAppAt('/today');
+    const fetchedTasks = () => vi.mocked(fetch).mock.calls.some(([url]) => /\/api\/v1\/tasks(?:\?|$)/.test(String(url)));
+    expect(fetchedTasks()).toBe(false);
+    await user.keyboard('{Control>}k{/Control}');
+    const more = await screen.findByRole('button', { name: /More options/ });
+    expect(fetchedTasks()).toBe(false);
+    await user.click(more);
+    await waitFor(() => expect(fetchedTasks()).toBe(true));
+  });
+
   it('separates workspace destinations from management tools (nav-hierarchy)', async () => {
     await renderAppAt('/today');
 

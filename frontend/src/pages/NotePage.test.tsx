@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -100,6 +100,40 @@ afterEach(() => {
 });
 
 describe('NotePage - the document is the editable surface', () => {
+  it('keeps server-assigned block IDs without scheduling another autosave', async () => {
+    vi.stubGlobal('fetch', baseFetchImpl({}, makeNote({ blocks: [] })));
+    renderNotePage();
+    const title = await screen.findByLabelText('Note title');
+    vi.useFakeTimers();
+    fireEvent.change(title, { target: { value: 'First edit' } });
+    const tick = async () => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    };
+    await tick();
+    expect(updateBodies).toHaveLength(1);
+    await tick();
+    await tick();
+    expect(updateBodies).toHaveLength(1);
+
+    fireEvent.change(title, { target: { value: 'Second edit' } });
+    await tick();
+    expect(updateBodies).toHaveLength(2);
+    expect(updateBodies[1].blocks).toMatchObject([{ id: 500 }]);
+    await tick();
+    expect(updateBodies).toHaveLength(2);
+  });
+
+  it('waits for the properties panel before fetching task options', async () => {
+    const user = userEvent.setup();
+    const fetchMock = baseFetchImpl();
+    vi.stubGlobal('fetch', fetchMock);
+    renderNotePage();
+    const toggle = await screen.findByRole('button', { name: /Edit note properties/ });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/v1/tasks'))).toBe(false);
+    await user.click(toggle);
+    expect(await screen.findByRole('option', { name: /Update API docs/ })).toBeInTheDocument();
+  });
+
   it('renders the title and blocks as editable content, not a form', async () => {
     vi.stubGlobal('fetch', baseFetchImpl());
     renderNotePage();

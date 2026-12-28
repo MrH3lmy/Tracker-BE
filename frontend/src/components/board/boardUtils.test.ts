@@ -141,6 +141,17 @@ describe('resolveDrop - what a finished drag actually moves', () => {
     });
   });
 
+  it('keeps absolute drop positions across batches and appends past cards still hidden', () => {
+    const destination = Array.from({ length: 103 }, (_, position) =>
+      task({ id: 100 + position, boardColumnId: 2, position }),
+    );
+    const allTasks = [tasks[0], ...destination];
+    const fullColumns = new Map<number, TaskRecord[]>([[1, [tasks[0]]], [2, destination]]);
+    expect(resolveDrop(1, destination[50].id, allTasks, fullColumns)?.targetIndex).toBe(50);
+    expect(resolveDrop(1, 'column-2', allTasks, fullColumns)?.targetIndex).toBe(103);
+    expect(resolveDrop(destination[50].id, 'column-2', allTasks, fullColumns)?.targetIndex).toBe(102);
+  });
+
   it('appends to an empty column rather than failing to find an index', () => {
     const withEmpty = new Map(byColumn).set(3, []);
     expect(resolveDrop(1, 'column-3', tasks, withEmpty)).toEqual({

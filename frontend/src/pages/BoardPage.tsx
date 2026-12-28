@@ -408,7 +408,7 @@ export function BoardPage() {
                 >
                   {visibleModels.map((model) => (
                     <BoardColumn
-                      key={model.column.id}
+                      key={`${focus}-${model.column.id}`}
                       model={model}
                       columns={columns}
                       busy={moveTask.isPending}

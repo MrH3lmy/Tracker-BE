@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BoardPage } from './BoardPage';
 import { AnnouncementContext } from '../announcementContext';
+import type { TaskRecord } from '../components/tasks/taskTypes';
 import { UndoToastContext } from '../undoToastContext';
 
 const COLUMNS = [
@@ -13,7 +14,7 @@ const COLUMNS = [
   { id: 3, name: 'Done', status: 'DONE', position: 2 },
 ];
 
-const TASKS = [
+const TASKS: TaskRecord[] = [
   {
     id: 10,
     title: 'Renew the production TLS certificate before the October audit',
@@ -51,7 +52,7 @@ const TASKS = [
 
 const moveCalls: { url: string; body: unknown }[] = [];
 
-function mockFetch() {
+function mockFetch(tasks = TASKS) {
   moveCalls.length = 0;
   vi.stubGlobal(
     'fetch',
@@ -65,7 +66,7 @@ function mockFetch() {
         moveCalls.push({ url, body: init.body ? JSON.parse(String(init.body)) : null });
         return json({});
       }
-      if (url.includes('/tasks')) return json(TASKS);
+      if (url.includes('/tasks')) return json(tasks);
       return Promise.reject(new Error(`unmocked: ${url}`));
     }),
   );
@@ -107,10 +108,10 @@ function LocationProbe() {
 }
 
 function renderBoard(
-  options: { multiColumn?: boolean; entry?: string; entries?: string[] } = {},
+  options: { multiColumn?: boolean; entry?: string; entries?: string[]; tasks?: TaskRecord[] } = {},
 ) {
   const { multiColumn = true, entry = '/tasks/board', entries = [entry] } = options;
-  mockFetch();
+  mockFetch(options.tasks);
   setViewport(multiColumn);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -132,6 +133,56 @@ function renderBoard(
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('BoardPage - large columns', () => {
+  const work = Array.from({ length: 103 }, (_, position) => ({
+    id: position + 100,
+    title: `Work item ${position + 1}`,
+    area: 'WORK',
+    boardColumnId: 1,
+    position,
+    blocked: position === 102,
+  }));
+
+  it('reveals sorted batches of 50 independently, counts hidden blockers and resets after a focus change', async () => {
+    const other = work.slice(0, 51).map((task) => ({
+      ...task, id: task.id + 200, boardColumnId: 2, title: `Training ${task.id}`, area: 'HEALTH',
+    }));
+    renderBoard({ tasks: [...work].reverse().concat(other) });
+    const todo = await screen.findByRole('region', { name: 'To do column, 103 tasks' });
+    const inProgress = screen.getByRole('region', { name: 'In progress column, 51 tasks' });
+    expect(screen.getByRole('status', { name: 'Board contents' })).toHaveTextContent('154 tasks, 1 blocked');
+    expect(within(todo).getByText('1 blocked')).toBeInTheDocument();
+    expect(todo.querySelectorAll('article')).toHaveLength(50);
+    expect(within(todo).getByTitle('Work item 50')).toBeInTheDocument();
+    expect(within(todo).queryByTitle('Work item 51')).toBeNull();
+
+    const more = within(todo).getByText('Show more (50 of 103)');
+    expect(more).toHaveAccessibleName('Show more tasks in To do, 50 of 103 shown');
+    fireEvent.click(more);
+    expect(todo.querySelectorAll('article')).toHaveLength(100);
+    expect(within(todo).getByTitle('Work item 51').closest('a')).toHaveFocus();
+    expect(inProgress.querySelectorAll('article')).toHaveLength(50);
+    fireEvent.click(more);
+    expect(todo.querySelectorAll('article')).toHaveLength(103);
+    expect(within(todo).getByTitle('Work item 101').closest('a')).toHaveFocus();
+    expect(more).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Work' }));
+    expect(screen.getByRole('region', { name: 'To do column, 103 tasks' }).querySelectorAll('article')).toHaveLength(50);
+    expect(screen.getByRole('status', { name: 'Board contents' })).toHaveTextContent('103 tasks, 1 blocked');
+  });
+
+  it('appends moves after the full destination even when only its first batch is mounted', async () => {
+    const user = userEvent.setup();
+    renderBoard({ tasks: [...work, TASKS[1]] });
+    const source = await screen.findByRole('region', { name: 'In progress column, 1 task' });
+    await user.click(within(source).getByRole('button', { name: /Move "Write the migration runbook"/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /To do/ }));
+    await waitFor(() => expect(moveCalls).toHaveLength(1));
+    expect(moveCalls[0].body).toEqual({ boardColumnId: 1, position: 103 });
+  });
 });
 
 describe('BoardPage - movement without dragging (WCAG 2.2 AA, dragging-alternative)', () => {

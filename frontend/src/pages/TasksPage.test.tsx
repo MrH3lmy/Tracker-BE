@@ -70,10 +70,13 @@ function renderPage(initialPath = '/tasks') {
 const taskList = () => screen.getByRole('list', { name: 'Active task list' });
 
 beforeEach(() => {
+  // Keep the September deadlines ahead of today while leaving UI timers running.
+  vi.setSystemTime(new Date('2026-09-03T12:00:00Z'));
   window.localStorage.clear();
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 

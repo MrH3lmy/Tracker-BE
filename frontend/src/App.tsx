@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { appRoutes, developerTabs, legacyRedirects, type AppRoute } from './router/routes';
 import { useHabitMutations, useHabitsQuery, useSettingsQuery } from './hooks/useApiQueries';
@@ -271,19 +271,21 @@ function AuthenticatedApp() {
               announcement={announcement}
               routeOwnsPageLayout={routeOwnsPageLayout}
             >
-              <Routes>
-                <Route path="/" element={<Navigate to="/today" replace />} />
-                {visibleAppRoutes.map((route) => (
-                  <Route key={route.path} path={route.path} element={route.element} />
-                ))}
-                {legacyRedirects.map(({ from, to }) => (
-                  <Route key={`legacy-${from}`} path={from} element={<Navigate to={to} replace />} />
-                ))}
-                {!isDevMode &&
-                  developerTabs.map(({ path }) => (
-                    <Route key={`redirect-${path}`} path={`${path}/*`} element={<Navigate to="/today" replace />} />
+              <Suspense fallback={<div role="status" className="p-4 text-fg-muted">Loading…</div>}>
+                <Routes>
+                  <Route path="/" element={<Navigate to="/today" replace />} />
+                  {visibleAppRoutes.map((route) => (
+                    <Route key={route.path} path={route.path} element={route.element} />
                   ))}
-              </Routes>
+                  {legacyRedirects.map(({ from, to }) => (
+                    <Route key={`legacy-${from}`} path={from} element={<Navigate to={to} replace />} />
+                  ))}
+                  {!isDevMode &&
+                    developerTabs.map(({ path }) => (
+                      <Route key={`redirect-${path}`} path={`${path}/*`} element={<Navigate to="/today" replace />} />
+                    ))}
+                </Routes>
+              </Suspense>
             </AppShell>
 
             <HabitReminderToasts

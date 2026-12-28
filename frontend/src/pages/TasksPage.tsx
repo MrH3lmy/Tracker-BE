@@ -9,7 +9,7 @@ import { ManageDependenciesDrawer } from '../components/tasks/ManageDependencies
 import { TaskActiveFilters, type ActiveFilterChip } from '../components/tasks/TaskActiveFilters';
 import { TaskFilters } from '../components/tasks/TaskFilters';
 import { TaskListEmpty, TaskListError, TaskListSkeleton, type TaskScope } from '../components/tasks/TaskListStates';
-import { TaskListView } from '../components/tasks/TaskListView';
+import { TASK_PAGE_SIZE, TaskListView } from '../components/tasks/TaskListView';
 import { TaskSavedViews } from '../components/tasks/TaskSavedViews';
 import { TaskWorkspaceRail } from '../components/tasks/TaskWorkspaceRail';
 import { buildTaskUpdateBody } from '../components/tasks/buildTaskUpdateBody';
@@ -210,7 +210,7 @@ export function TasksPage() {
   }, [searchParams, setFilterParam]);
 
   const activeQuery = useTasksQuery('active');
-  const archiveQuery = useTasksQuery('archive');
+  const archiveQuery = useTasksQuery('archive', scope === 'archive');
   const query = scope === 'archive' ? archiveQuery : activeQuery;
   const { createTask, updateTask, deleteTask, completeTask, changeStatus, addDependency, removeDependency, updateTaskProject } = useTaskMutations();
   const { startSession } = useFocusSessionMutations();
@@ -288,7 +288,8 @@ export function TasksPage() {
   const taskListLabel = `${scopeLabel} task list`;
 
   const resultSummary = useMemo(() => {
-    const parts = [`${sortedFilteredTasks.length} of ${tasks.length} ${scopeLabel.toLowerCase()} task${tasks.length === 1 ? '' : 's'} shown`];
+    const summary = sortedFilteredTasks.length > TASK_PAGE_SIZE ? 'matched' : 'shown';
+    const parts = [`${sortedFilteredTasks.length} of ${tasks.length} ${scopeLabel.toLowerCase()} task${tasks.length === 1 ? '' : 's'} ${summary}`];
     if (lens !== 'all') parts.push(`Work state: ${TASK_LENS_LABEL[lens]}`);
     if (signals.length > 0) parts.push(`Signals: ${signals.map((signal) => TASK_SIGNAL_LABEL[signal]).join(', ')}`);
     if (activeFilterCount > 0) parts.push(`${activeFilterCount} filter${activeFilterCount === 1 ? '' : 's'} or sort applied`);
@@ -480,7 +481,7 @@ export function TasksPage() {
               options={[
                 { value: 'active', label: <>Active <span className="text-fg-subtle tabular-nums">{activeWorkTasks.length}</span></> },
                 { value: 'done', label: <>Done <span className="text-fg-subtle tabular-nums">{doneTasks.length}</span></> },
-                { value: 'archive', label: <>Archived <span className="text-fg-subtle tabular-nums">{archiveTasks.length}</span></> },
+                { value: 'archive', label: <>Archived {Array.isArray(archiveData) && <span className="text-fg-subtle tabular-nums">{archiveTasks.length}</span>}</> },
               ]}
             />
           </div>
@@ -493,7 +494,9 @@ export function TasksPage() {
         <h3 id="task-list-heading" className="sr-only">{taskListLabel}</h3>
         {/* Exactly one live region for the whole workspace, carrying a contextual sentence rather
             than a bare number (skill `ux` "Contextual Live Badge Updates", High). */}
-        <p role="status" aria-atomic="true" className="text-sm text-fg-muted">{resultSummary}</p>
+        <p role="status" aria-atomic="true" className="text-sm text-fg-muted">
+          {taskQueryLoading ? 'Loading tasks…' : taskQueryError ? null : resultSummary}
+        </p>
 
         {taskQueryError ? (
           <TaskListError onRetry={() => { void query.refetch(); }} isRetrying={query.isFetching} />
@@ -514,7 +517,9 @@ export function TasksPage() {
           />
         ) : (
           <TaskListView
+            key={`${scope}:${serializedFilters}`}
             tasks={taskTree}
+            totalCount={sortedFilteredTasks.length}
             projectNames={projectNames}
             label={taskListLabel}
             busy={busy}

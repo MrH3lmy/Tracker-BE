@@ -6,7 +6,6 @@ import { AREA_VALUES, RISK_LEVEL_VALUES } from '../tasks/taskUtils';
 import { RECURRENCE_FREQUENCY_VALUES, isRecurrenceFrequency, type RecurrenceFrequency } from '../../validation/recurrence';
 import { useHabitMutations, useNoteMutations, useSchedulerMutations, useSearchQuery, useTaskMutations, useTasksQuery, type SearchResultRecord } from '../../hooks/useApiQueries';
 import { useRovingSelection } from '../../hooks/useRovingSelection';
-import type { TaskRecord } from '../tasks/taskTypes';
 import { formatEnumLabel } from '../../lib/enumLabels';
 import { recordRecentItem } from '../../lib/recentItems';
 import { isQueryError } from '../../apiClient';
@@ -67,6 +66,19 @@ const applyParseToFields = (fields: TaskFieldState, touched: Set<string>, parsed
   estimatedMinutes: touched.has('estimatedMinutes') ? fields.estimatedMinutes : (parsed.estimatedMinutes !== undefined ? String(parsed.estimatedMinutes) : ''),
 });
 
+// Only subscribe to the collection while the parent picker is actually mounted.
+// A disabled observer in the global shell would still keep the entire list alive.
+function ParentTaskPicker({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (id: string) => void }) {
+  const { data, isLoading } = useTasksQuery('active');
+  const tasks = Array.isArray(data?.data) ? data.data : [];
+  return (
+    <Select id="quickCaptureParent" value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled || isLoading}>
+      <option value="">{isLoading ? 'Loading tasks…' : 'No parent'}</option>
+      {tasks.map((task) => <option key={task.id} value={task.id}>#{task.id} {task.title}</option>)}
+    </Select>
+  );
+}
+
 export function QuickCaptureModal({ open, onOpenChange, initialDate }: { open: boolean; onOpenChange: (open: boolean) => void; initialDate?: string }) {
   const navigate = useNavigate();
   const { announce } = useAnnouncement();
@@ -87,16 +99,11 @@ export function QuickCaptureModal({ open, onOpenChange, initialDate }: { open: b
   const { createNote } = useNoteMutations();
   const { createHabit } = useHabitMutations();
   const { scheduleTask } = useSchedulerMutations();
-  const activeTasksQuery = useTasksQuery('active');
-  const activeTasks = useMemo<TaskRecord[]>(() => {
-    const data = activeTasksQuery.data?.data;
-    return Array.isArray(data) ? (data as TaskRecord[]) : [];
-  }, [activeTasksQuery.data]);
 
   const parsed = useMemo(() => (type === 'task' && rawInput.trim() ? parseNaturalLanguageTask(rawInput) : null), [type, rawInput]);
   const showUncertainNotice = Boolean(parsed && !parsed.confident);
 
-  const searchResultsQuery = useSearchQuery({ q: searchQuery, size: 8 }, type === 'search' && searchQuery.trim().length > 0);
+  const searchResultsQuery = useSearchQuery({ q: searchQuery, size: 8 }, open && type === 'search' && searchQuery.trim().length > 0);
   const searchResults = useMemo(() => searchResultsQuery.data?.data?.items ?? [], [searchResultsQuery.data]);
 
   useEffect(() => {
@@ -323,10 +330,9 @@ export function QuickCaptureModal({ open, onOpenChange, initialDate }: { open: b
                   <Input id="quickCapturePhase" value={taskFields.phase} onChange={(e) => setTaskField('phase', e.target.value)} disabled={busy} maxLength={120} />
                 </Field>
                 <Field label="Parent task" htmlFor="quickCaptureParent" className="col-span-2">
-                  <Select id="quickCaptureParent" value={taskFields.parentTaskId} onChange={(e) => setTaskField('parentTaskId', e.target.value)} disabled={busy}>
-                    <option value="">No parent</option>
-                    {activeTasks.map((task) => <option key={task.id} value={task.id}>#{task.id} {task.title}</option>)}
-                  </Select>
+                  {open && moreOptionsOpen && (
+                    <ParentTaskPicker value={taskFields.parentTaskId} onChange={(id) => setTaskField('parentTaskId', id)} disabled={busy} />
+                  )}
                 </Field>
               </div>
               <p className="mt-3 text-xs text-fg-subtle">Dependencies can be added afterward from the task's detail page.</p>
